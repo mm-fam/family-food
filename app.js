@@ -1997,7 +1997,8 @@
         lv('plenty', 'Plenty') + lv('some', 'Some') + lv('low', 'A little') + lv('count', 'Count…') + '</div>' +
         (sh.level === 'count' ? '<div class="is-line"><div class="stepper small"><button type="button" data-act="have-count" data-d="-1" aria-label="Fewer">−</button><b>' + sh.count + '</b><button type="button" data-act="have-count" data-d="1" aria-label="More">+</button></div><button class="btn btn-outline" data-act="have-count-save">Save</button></div>' : '') +
         (row ? '<p class="note">Plenty or Some takes it off the List.</p>' : '') +
-        (Number(D().api || 0) >= 73 ? '<button type="button" class="link-btn is-tossed" data-act="item-tossed">🗑 We tossed some</button>' : '') + '</div>';
+        '<div class="is-gone">' + (!row ? '<button type="button" class="link-btn is-used" data-act="item-used">✓ We used it up</button>' : '') +
+        (Number(D().api || 0) >= 73 ? '<button type="button" class="link-btn is-tossed" data-act="item-tossed">🗑 We tossed some</button>' : '') + '</div></div>';
     }
     // Nov 10 (owner): any item can go on the girls' mission list from here.
     if (!row && sh.item_id) {
@@ -2720,8 +2721,10 @@
     srcs.forEach((k) => {
       h += '<div class="onhand-src"><span class="store-dot ' + storeOf(k).cls + '"></span>' + esc(storeOf(k).name) + '</div>';
       have.filter((i) => i.store === k).forEach((i) => {
+        const n = /^\d+$/.test(String(stock[i.id].level)) ? Number(stock[i.id].level) : 0;
         h += '<div class="row"><button class="row-main" data-act="open-item" data-id="' + i.id + '"><span class="row-name">' + esc(i.name) + '</span><span class="row-meta">' +
-          esc(levelText(stock[i.id].level)) + ' · ' + esc(daysAgo(stock[i.id].at)) + '</span></button></div>';
+          esc(levelText(stock[i.id].level)) + ' · ' + esc(daysAgo(stock[i.id].at)) + '</span></button>' +
+          (canStock() ? '<button class="btn btn-outline btn-sm onhand-used" data-act="onhand-used" data-id="' + esc(i.id) + '">' + (n > 1 ? 'Used 1' : 'Used it') + '</button>' : '') + '</div>';
       });
     });
     return h + '</section>';
@@ -4531,6 +4534,18 @@
         (D().stock = D().stock || {})[sh.item_id] = { level: 'waste', at: D().today, who: S.me };
       }, '🗑 Noted: we tossed some' + (it ? ' ' + it.name : '') + '. Poppy will keep an eye on it.');
     },
+    // Nov 27 (Joni's f020): "we used it" on any item screen = Stock out, so it leaves On hand / Use soon.
+    'item-used': () => {
+      const sh = S.sheet; if (!sh || !sh.item_id) return;
+      S.sheet = null;
+      usedUp(sh.item_id);
+    },
+    // 🧊 On hand: check a delivery item off. A count above 1 goes down by one; otherwise it's gone.
+    'onhand-used': (el) => {
+      const id = el.dataset.id; const st = (D().stock || {})[id];
+      const n = st && /^\d+$/.test(String(st.level)) ? Number(st.level) : 0;
+      usedUp(id, n > 1 ? n - 1 : 0);
+    },
     'have-level': (el) => {
       const v = el.dataset.v;
       if (v === 'count') { S.sheet.level = 'count'; render(); return; }
@@ -4780,6 +4795,15 @@
     act('stockLog', { item_id: sh.item_id, level: level }, () => {
       (D().stock = D().stock || {})[sh.item_id] = { level: level, at: D().today, who: S.me };
     }, 'Noted: ' + levelText(level) + ' at home' + (it ? ' (' + it.name + ')' : ''));
+  }
+
+  // Used it up (level out), or one of several packs used (left = how many are still there).
+  function usedUp(id, left) {
+    const it = itemById(id); const name = it ? it.name : 'It';
+    const level = left ? String(left) : 'out';
+    act('stockLog', { item_id: id, level: level }, () => {
+      (D().stock = D().stock || {})[id] = { level: level, at: D().today, who: S.me };
+    }, left ? '✓ Used one ' + name + '. ' + left + ' left.' : '✓ Used up: ' + name + '.');
   }
 
   function openItem(it) {
