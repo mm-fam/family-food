@@ -899,3 +899,14 @@ test('a List row no store sells gets a parents card; typing what to buy splits i
   assert.deepStrictEqual(r.result.unmapped.unmatched, ['zorbleberries']);
   assert.ok(r.state.list.some((x) => x.id === row2));
 });
+
+test('api 75: Use soon "Still good" right after a same-day Plenty keeps the Plenty', () => {
+  const b = fresh();
+  b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i005', level: 'plenty' });
+  const r = b.call({ action: 'useSoon', pass: PASS, by: 'Pat', item_id: 'i005', what: 'good' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.state.stock.i005.level, 'plenty');
+  // a real look later still counts
+  const r2 = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i005', level: 'low' });
+  assert.strictEqual(r2.state.stock.i005.level, 'low');
+});

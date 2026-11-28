@@ -584,6 +584,7 @@
   function pickerOpen() { const a = document.activeElement; return !!(a && a.tagName === 'SELECT'); }
   function render() {
     if (pickerOpen()) { renderWaiting = true; return; }
+    if (!S.sheet && S.weekResume) { S.sheet = S.weekResume; S.weekResume = null; }
     renderWaiting = false;
     if (S.deepMeal && S.data && S.pass && S.me) {
       const id = S.deepMeal; S.deepMeal = '';
@@ -743,7 +744,8 @@
     // List badge (Nov 10, owner): not how many things are on the List, but how many to-dos sit at its top: the
     // tiles (Use soon, Must-haves + staples, For meals, Needs a cart) plus kids' requests waiting for a parent.
     // Orange when a parent has requests waiting.
-    const onList = todoTotal() + (amParent() ? req : 0);
+    // Nov 28 (owner + Joni): no number on the List tab at all. It read as an inbox; 🗓 Set the week is the guide now.
+    const onList = 0;
     const tab = (id, label, badge, cls) => '<button data-act="tab" data-tab="' + id + '" class="' + (S.tab === id ? 'on' : '') + '">' + esc(label) +
       (badge ? '<span class="dot' + (cls ? ' ' + cls : '') + '">' + badge + '</span>' : '') + '</button>';
     return '<nav class="tabs" aria-label="Sections"><div class="inner">' +
@@ -1387,6 +1389,9 @@
       return Object.assign({}, x, { age: age, low: (x.level === 'low' || x.level === 'out' || x.level === '0') && age <= 14, onList: !!onList[x.id], checking: checking[x.id] || '' });
     });
     const sweep = rows.filter((x) => x.age >= STAPLE_SWEEP && !x.onList && !x.checking).map((x) => ({ id: x.id }));
+    // Nov 28: a staple seen low/out, then bought or ordered after that look, isn't low anymore (cookie dough: Out on
+    // Mon, came in Fri's Whole Foods order, still counted). Same as must-haves: ordered in the last 3 days = covered.
+    rows.forEach((x) => { const o = orderedOf(x.id); if (o && x.low && (!x.last || o.date >= x.last)) x.low = false; });
     return { rows: rows, sweep: sweep, low: rows.filter((x) => x.low && !x.onList), due: rows.filter((x) => x.due && !x.checking && !x.onList), checking: rows.filter((x) => x.checking) };
   }
   function viewStaplesSheet(bare) {
@@ -1561,6 +1566,7 @@
 
     html += viewInstallTip();
     if (!canCarts()) html += viewJobBanner();
+    html += weekBtn();
     html += viewTodoTiles(); // Nov 9: Use soon, Must-haves, Missing for meals, Staples as one row of tiles
     const requests = requests0.filter((r) => listQOk(r) && listStoreOk(r) && listWhoOk(r));
     if (requests.length) {
@@ -1605,8 +1611,8 @@
             '<button class="btn btn-plain" data-act="unhold" data-id="' + r.id + '">Need it now</button></div>').join('')) + '</section>';
     }
 
-    html += '<p class="hint">The List is what’s still open. The tiles on top are the to-do, in order: ⏳ use these up, 🥚 must-haves and staples to cover, 🍽 missing for meals' +
-      (canCarts() ? ', 🛒 what still needs a cart (tap it to show just those). The List tab’s number counts these. 🛒 tags show what’s already in an online cart. ' : '. ') + '⏸ Later = we need it, just not this order (tap an item → Later). The search box looks through the List; Filter narrows it by type, store or who asked. Shop has everything we buy.</p>';
+    html += '<p class="hint">The List is what’s still open. ' + (amParent() ? '🗓 Set the week walks through the week in one go. ' : '') + 'The tiles on top are quick looks: ⏳ use soon, 🥚 must-haves and staples, 🍽 missing for meals' +
+      (canCarts() ? ', 🛒 what still needs a cart (tap it to show just those). 🛒 tags show what’s already in an online cart. ' : '. ') + '⏸ Later = we need it, just not this order (tap an item → Later). The search box looks through the List; Filter narrows it by type, store or who asked. Shop has everything we buy.</p>';
     return html;
   }
 
@@ -1651,7 +1657,8 @@
     const t = todoCounts();
     if (!t.length || (isKid(S.me) && !t.some((x) => x.n))) return '';
     // 🛒 Needs a cart isn't a sheet: it narrows the List itself (tap again to show everything).
-    return '<div class="todo-tiles">' + t.map((x) => '<button class="todo-tile' + (x.n ? ' on ' + x.cls : '') + (x.filter && S.listKind === 'cart' ? ' picked' : '') + '" data-act="' + (x.filter ? 'todo-cart' : 'todo') + '" data-k="' + x.k + '"' +
+    // Nov 28 (owner): the tiles are filters to look at, not alarms. No red/yellow; 🗓 Set the week does the work.
+    return '<div class="todo-tiles">' + t.map((x) => '<button class="todo-tile' + (x.filter && S.listKind === 'cart' ? ' picked' : '') + '" data-act="' + (x.filter ? 'todo-cart' : 'todo') + '" data-k="' + x.k + '"' +
       (x.filter ? ' aria-pressed="' + (S.listKind === 'cart') + '"' : '') + ' aria-label="' + esc(x.label + ': ' + (x.n || 'nothing to do')) + '">' +
       '<span class="tt-top"><span class="tt-icon" aria-hidden="true">' + x.icon + '</span><b class="tt-n">' + (x.n || '✓') + '</b></span><span class="tt-label">' + esc(x.label) + '</span></button>').join('') + '</div>';
   }
@@ -1667,6 +1674,115 @@
     return '<div class="is-head"><div><h2>' + cur.icon + ' ' + esc(cur.label) + '</h2></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
       (t.length > 1 ? '<div class="todo-switch">' + t.map((x) => '<button class="' + (x.k === cur.k ? 'on' : '') + '" data-act="todo" data-k="' + x.k + '" aria-pressed="' + (x.k === cur.k) + '">' + x.icon + ' ' + (x.n ? '<b>' + x.n + '</b>' : '✓') + '</button>').join('') + '</div>' : '') +
       '<div class="todo-body">' + body + '</div>';
+  }
+  /* ---------- 🗓 Set the week (Nov 28, owner + Joni) ---------- */
+  // Joni worked the List tiles to get an order ready and said "did you see how hard that was": the List felt like
+  // an inbox with no process. One button, on the List and on Meals (parents), walks the week instead: wrap up what's
+  // still around and what's been on the List a while, then the next 7 days of meals, what they need, must-haves and
+  // staples, the girls' requests, and the carts. Steps with nothing in them are skipped. Planning happens here;
+  // Hearth only receives the week (→ Hearth on the last step). Never checks out: a person always places the order.
+  const WEEK_STEPS = ['usesoon', 'old', 'meals', 'need', 'must', 'requests', 'carts', 'done'];
+  const WEEK_TITLES = { usesoon: '⏳ What’s still around', old: '📋 Been on the List a while', meals: '🍽 This week’s meals', need: '🧾 What the meals need',
+    must: '🥚 Must-haves & staples', requests: '🙋 The girls’ requests', carts: '🛒 Into the carts', done: '✅ The week is set' };
+  const weekBtn = () => amParent() ? '<button class="btn btn-primary btn-block week-btn" data-act="week-open">🗓 Set the week</button>' : '';
+  const weekDays = () => { const t = D().today; return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(t, i)); };
+  function weekOld(sh) {
+    const cut = addDays(D().today, -7);
+    return D().list.filter((r) => r.status === 'needed' && String(r.added_at || '').slice(0, 10) <= cut && !(sh.kept || {})[r.id]);
+  }
+  function weekMust() {
+    const out = [];
+    if (canMustHave() && (D().items || []).some(isMustHave)) mustHaveInfo().miss.forEach((x) => out.push(x));
+    if (canStaples() && (D().staples || []).length) staplesInfo().low.forEach((x) => {
+      if (out.some((y) => y.id === x.id) || !itemById(x.id)) return;
+      out.push({ id: x.id, it: itemById(x.id), ok: '', why: '🧺 Staple · ' + ({ low: 'a little left', out: 'out' }[x.level] || 'low') + (x.last ? ' · ' + daysAgo(x.last) : ''), checking: x.checking || '' });
+    });
+    return out;
+  }
+  const weekCartRows = () => canCarts() ? D().list.filter((r) => r.status === 'needed' && needsCart(r) && !noProduct(r)) : [];
+  function weekHas(sh, k) {
+    if (k === 'usesoon') return canUseSoon() && (D().useSoon || []).length > 0;
+    if (k === 'old') return weekOld(sh).length > 0;
+    if (k === 'meals') return true;
+    if (k === 'need') return missingForMeals().groups.length > 0;
+    if (k === 'must') return weekMust().length > 0;
+    if (k === 'requests') return D().list.some((r) => r.status === 'requested');
+    if (k === 'carts') return canCarts();
+    return true;
+  }
+  function weekNext(sh, i) { for (let j = i + 1; j < WEEK_STEPS.length; j++) if (weekHas(sh, WEEK_STEPS[j])) return WEEK_STEPS[j]; return 'done'; }
+  function weekPrev(sh, i) { for (let j = i - 1; j >= 0; j--) if ((sh.seen || {})[WEEK_STEPS[j]] || weekHas(sh, WEEK_STEPS[j])) return WEEK_STEPS[j]; return WEEK_STEPS[Math.max(0, i)]; }
+  function viewWeekSheet(sh) {
+    const k = sh.k;
+    sh.seen = sh.seen || {}; sh.seen[k] = 1; // a step you've been through keeps its number after it empties
+    const shown = WEEK_STEPS.filter((x) => x === k || sh.seen[x] || weekHas(sh, x));
+    const pos = shown.indexOf(k) + 1;
+    let body = '';
+    const lead = (t) => '<p class="note todo-lead">' + t + '</p>';
+    if (k === 'usesoon') {
+      const rows = D().useSoon || [];
+      body = rows.length ? lead('Perishables near their last good day. Tell Poppy what happened to them, or skip.') + useSoonRows(rows) : lead('Nothing needs using up. Nice.');
+    }
+    if (k === 'old') {
+      const rows = weekOld(sh);
+      body = rows.length ? lead('On the List for more than a week. Still need them?') + rows.map((r) => '<div class="miss-row"><div class="miss-main"><div class="miss-items"><button class="link-btn" data-act="open-row" data-id="' + r.id + '">' + esc(r.name) + '</button></div>' +
+        '<div class="row-meta">added ' + esc(daysAgo(String(r.added_at).slice(0, 10))) + (wantedBy(r).length ? ' · ' + esc(wantedBy(r).join(' + ')) : '') + '</div></div>' +
+        '<div class="miss-btns"><button class="btn btn-outline btn-sm" data-act="week-keep" data-id="' + r.id + '">Still need</button><button class="btn btn-plain btn-sm" data-act="week-got" data-id="' + r.id + '">Got it</button><button class="btn btn-plain btn-sm" data-act="week-off" data-id="' + r.id + '">Take off</button></div></div>').join('')
+        : lead('All sorted.');
+    }
+    if (k === 'meals') {
+      const days = weekDays();
+      const open = days.filter((d) => !planText(planDay(d).dinner)).length;
+      body = lead(open ? open + ' dinner' + (open > 1 ? 's' : '') + ' not planned yet. Tap a day to plan it.' : 'Every dinner is planned. Tap a day to change it.') +
+        days.map((d) => {
+          const p = planDay(d);
+          const din = planText(p.dinner);
+          const rest = SLOTS.filter((x) => x[0] !== 'dinner').map((x) => planText(p[x[0]])).filter(String);
+          return '<div class="row"><button class="row-main" data-act="open-day" data-day="' + d + '"><span class="row-name">' + esc((d === D().today ? 'Today' : dayName(d)) + ' · ') +
+            (din ? esc(din) : '<span class="week-gap">Nothing planned · tap to pick</span>') + '</span>' + (rest.length ? '<span class="row-meta">' + esc(rest.join(' · ')) + '</span>' : '') + '</button></div>';
+        }).join('');
+    }
+    if (k === 'need') body = lead('Ingredients for the next 7 days of meals that aren’t on the List or in the house. Add puts them on the List; Have says we’ve got them.') + (viewMissing() || '');
+    if (k === 'must') {
+      const rows = weekMust();
+      body = rows.length ? lead('Only what isn’t covered yet. Add it, or say we have plenty.') + rows.map(mustRow).join('') : lead('All covered.');
+    }
+    if (k === 'requests') {
+      const rows = D().list.filter((r) => r.status === 'requested');
+      body = rows.length ? lead('The girls asked for these.') + rows.map(requestRow).join('') : lead('Nothing waiting.');
+    }
+    if (k === 'carts') {
+      const rows = weekCartRows();
+      const byStore = {};
+      rows.forEach((r) => { const c = pickCart(r).store || ''; (byStore[c] = byStore[c] || []).push(r); });
+      const inCarts = {};
+      D().list.filter((r) => r.status === 'carted' && r.cart).forEach((r) => (inCarts[r.cart] = (inCarts[r.cart] || 0) + 1));
+      body = (rows.length ? lead(rows.length + ' thing' + (rows.length > 1 ? 's' : '') + ' on the List still need a cart. Poppy picked a store for each; you can change any before they go in.') +
+          Object.keys(byStore).map((c) => '<div class="row"><span class="row-main static"><span class="row-name">' + esc(c ? storeOf(c).name : 'No store yet') + ' · ' + byStore[c].length + '</span><span class="row-meta">' + esc(byStore[c].slice(0, 6).map((r) => r.name).join(', ') + (byStore[c].length > 6 ? '…' : '')) + '</span></span></div>').join('') +
+          '<div class="sheet-actions"><button class="btn btn-primary" data-act="week-push">🛒 Put ' + rows.length + ' in carts</button></div>'
+        : lead(D().list.some((r) => r.status === 'needed' && needsCart(r)) ? 'Nothing is ready to go in a cart.' : 'Everything on the List is already in a cart.')) +
+        (function () { const np = canCarts() ? D().list.filter((r) => r.status === 'needed' && needsCart(r) && noProduct(r)) : [];
+          return np.length ? '<p class="note">No store product picked yet for ' + np.map((r) => '<button class="link-btn" data-act="open-row" data-id="' + r.id + '">' + esc(r.name) + '</button>').join(', ') + '. They stay on the List.</p>' : ''; })() +
+        (Object.keys(inCarts).length ? '<p class="note">Already in the online carts: ' + Object.keys(inCarts).map((c) => esc(storeOf(c).name) + ' ' + inCarts[c]).join(' · ') + '.</p>' : '');
+    }
+    if (k === 'done') {
+      const inCarts = {};
+      D().list.filter((r) => r.status === 'carted' && r.cart).forEach((r) => (inCarts[r.cart] = (inCarts[r.cart] || 0) + 1));
+      const waiting = D().list.filter((r) => r.status === 'needed' && !inCartNow(r)).length;
+      const dinners = weekDays().filter((d) => planText(planDay(d).dinner)).length;
+      body = '<div class="week-sum">' +
+        '<div class="row"><span class="row-main static"><span class="row-name">🍽 ' + dinners + ' of 7 dinners planned</span></span></div>' +
+        (Object.keys(inCarts).length ? Object.keys(inCarts).map((c) => '<div class="row"><span class="row-main static"><span class="row-name">🛒 ' + esc(storeOf(c).name) + ' cart · ' + inCarts[c] + '</span><span class="row-meta">Review and check out on the store’s site or app.</span></span></div>').join('')
+          : '<div class="row"><span class="row-main static"><span class="row-name">🛒 Nothing in the online carts yet</span></span></div>') +
+        (waiting ? '<div class="row"><span class="row-main static"><span class="row-name">📋 ' + waiting + ' more on the List</span><span class="row-meta">Not in a cart: next order, or grab them in store.</span></span></div>' : '') + '</div>' +
+        (canSlots() ? '<div class="sheet-actions"><button class="btn btn-outline" data-act="open-hearth" data-v="this">→ Send the week to Hearth</button></div>' : '') +
+        '<p class="note">Poppy never checks out. Whoever places the order does that on the store’s site.</p>';
+    }
+    const last = k === 'done';
+    return '<div class="is-head"><div><h2>' + WEEK_TITLES[k] + '</h2><div class="is-sub">🗓 Set the week · step ' + pos + ' of ' + shown.length + '</div></div><button class="x-btn" data-act="week-close" aria-label="Close">✕</button></div>' +
+      '<div class="todo-body">' + body + '</div>' +
+      '<div class="sheet-actions week-nav">' + (pos > 1 ? '<button class="btn btn-plain" data-act="week-back">‹ Back</button>' : '') +
+      (last ? '<button class="btn btn-primary" data-act="week-close">Done</button>' : '<button class="btn btn-primary" data-act="week-next">Next ›</button>') + '</div>';
   }
   function viewUseSoon() {
     if (!canUseSoon()) return '';
@@ -2738,7 +2854,8 @@
     // → Hearth sits on Next week (owner, Nov 7): you fill next week during this week, then send it.
     const canHearth = canSlots() && amParent();
     const hearthBtn = (week) => '<button class="btn btn-outline btn-sm" data-act="open-hearth" data-v="' + week + '">→ Hearth</button>';
-    let html = viewMealRequests();
+    let html = weekBtn();
+    html += viewMealRequests();
     html += viewHeroMeals(meals);
     html += '<section class="card"><div class="card-head"><span>THIS WEEK</span><span class="head-btns"><span class="sub">' + planned(w.thisWeek).length + ' of ' + w.thisWeek.length + (canSlots() ? ' days' : ' dinners') + '</span>' + (canHearth && !w.nextWeek.length ? hearthBtn('this') : '') + '</span></div>' +
       weekStrip('this', w.thisWeek, plan, meals) + weekCostLine('this', w.thisWeek) + '</section>';
@@ -4112,6 +4229,7 @@
     if (sh.type === 'staples') inner = viewStaplesSheet();
     if (sh.type === 'musthaves') inner = viewMustSheet();
     if (sh.type === 'todo') inner = viewTodoSheet(sh);
+    if (sh.type === 'week') inner = viewWeekSheet(sh);
     if (sh.type === 'me') inner = viewMeSheet();
     if (sh.type === 'feedback') {
       inner = '<h2>💡 Idea for Poppy</h2><p class="note">Something confusing, missing, or a great idea? Say it any way you like. Every one gets read.</p>' +
@@ -4148,7 +4266,7 @@
         '<div class="sheet-actions"><button class="btn btn-primary" data-act="save-meal"' + (String(sh.name).trim() ? '' : ' disabled') + '>Save</button></div>';
     }
 
-    const hasX = ['item', 'mealcard', 'recipe', 'ideaview', 'day', 'hearth', 'points', 'pushall', 'me'].indexOf(sh.type) >= 0;
+    const hasX = ['item', 'mealcard', 'recipe', 'ideaview', 'day', 'hearth', 'points', 'pushall', 'me', 'week'].indexOf(sh.type) >= 0;
     return '<div class="scrim" data-act="close-sheet"><div class="sheet' + (hasX ? ' item-sheet' : '') + '" role="dialog" aria-modal="true">' + inner +
       (hasX ? '' : '<button class="btn btn-plain btn-block" data-act="close-sheet">Cancel</button>') + '</div></div>';
   }
@@ -4557,6 +4675,14 @@
     'staples': () => { S.sheet = { type: 'staples' }; render(); },
     'musthaves': () => { S.sheet = { type: 'musthaves' }; render(); },
     todo: (el) => { S.sheet = { type: 'todo', k: el.dataset.k }; render(); },
+    'week-open': () => { S.weekResume = null; S.sheet = { type: 'week', k: WEEK_STEPS[0], kept: {} }; S.sheet.k = weekNext(S.sheet, -1); render(); },
+    'week-next': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = weekNext(sh, WEEK_STEPS.indexOf(sh.k)); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
+    'week-back': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = weekPrev(sh, WEEK_STEPS.indexOf(sh.k)); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
+    'week-close': () => { S.weekResume = null; S.sheet = null; render(); },
+    'week-keep': (el) => { if (S.sheet && S.sheet.type === 'week') { S.sheet.kept[el.dataset.id] = 1; render(); } },
+    'week-got': (el) => { const r = rowById(el.dataset.id); if (r) setStatus(r, 'bought', 'Got ' + r.name); },
+    'week-off': (el) => { const r = rowById(el.dataset.id); if (r) setStatus(r, 'skipped', 'Took ' + r.name + ' off'); },
+    'week-push': () => { openPushSheet(weekCartRows()); },
     'item-mission': (el) => {
       const id = el.dataset.id, it = itemById(id);
       if (!it || !canSendGirls(id)) return;
@@ -4821,9 +4947,13 @@
     }
     const fn = handlers[el.dataset.act];
     if (!fn) return;
-    if (el.dataset.act === 'close-sheet') { fn(el, ev); return; }
+    const fromWeek = S.sheet && S.sheet.type === 'week' ? S.sheet : null;
+    if (el.dataset.act === 'close-sheet') { if (fromWeek && ev.target === el) S.weekResume = null; fn(el, ev); return; }
     ev.preventDefault();
     fn(el, ev);
+    // 🗓 Set the week hands off to the item screen, a day, Put in carts…; closing that comes back to the same step.
+    if (fromWeek && S.sheet && S.sheet !== fromWeek && S.sheet.type !== 'week') { S.weekResume = fromWeek; }
+    else if (fromWeek && !S.sheet && el.dataset.act !== 'week-close') { S.sheet = fromWeek; render(); }
   });
 
   document.addEventListener('input', (ev) => {

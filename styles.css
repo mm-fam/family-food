@@ -1125,3 +1125,11 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 /* Nov 27: We used it up / We tossed some side by side; Used it on 🧊 On hand rows */
 .is-gone { display: flex; gap: 18px; flex-wrap: wrap; }
 .onhand-used { flex: none; align-self: center; margin-right: 10px; }
+
+/* 🗓 Set the week (Nov 28) */
+.week-btn { margin: 0 0 12px; }
+.week-gap { color: var(--muted); font-weight: 500; }
+.row-main.static { cursor: default; }
+.week-nav { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; background: var(--card); padding-top: 8px; }
+.week-nav .btn-primary { flex: 1; }
+.week-sum .row-name { font-weight: 600; }

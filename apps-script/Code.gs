@@ -446,7 +446,8 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      no store sells (no Products row anywhere, e.g. a dessert pick typed as "brownies and whipped cream"): typing
 //      what to buy ("brownie mix, whipped cream") swaps the row for those items when every part matches one;
 //      Take it off skips the row.
-const API_VERSION = 74;
+// 75 = Use soon's Still good no longer knocks down a Plenty logged the same day (state.stock); app: 🗓 Set the week.
+const API_VERSION = 75;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -808,8 +809,12 @@ function buildState() {
   const stockRows = tab(TABS.stock) ? readTab(TABS.stock) : [];
   if (stockRows.length) {
     stockRows.forEach((s) => {
-      if (s.item_id) stockLatest[s.item_id] = { level: String(s.level), at: String(s.at).slice(0, 10), who: s.who || '' };
       const lvl = String(s.level).toLowerCase();
+      // api 75 (Nov 28, Joni setting the week): Use soon's "Still good" (some + expires) right after a Plenty the same
+      // day doesn't knock that Plenty down (bread was marked Plenty, Still good made it Some, the must-have came back).
+      const prev = s.item_id && stockLatest[s.item_id], sd = String(s.at).slice(0, 10);
+      const keepPlenty = prev && prev.level === 'plenty' && prev.at === sd && String(s.source) === 'usesoon' && lvl === 'some';
+      if (s.item_id && !keepPlenty) stockLatest[s.item_id] = { level: String(s.level), at: sd, who: s.who || '' };
       const fresh = s.at && daysBetween(String(s.at).slice(0, 10), today) <= 7;
       if (s.item_id && fresh && (lvl === 'plenty' || lvl === 'some' || Number(lvl) > 0)) stocked[s.item_id] = true;
     });
