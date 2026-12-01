@@ -910,3 +910,108 @@ test('api 75: Use soon "Still good" right after a same-day Plenty keeps the Plen
   const r2 = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i005', level: 'low' });
   assert.strictEqual(r2.state.stock.i005.level, 'low');
 });
+
+// Dec 1 (api 76): the girls' experience.
+function girlsSetup(extra) {
+  const t = tabs();
+  t.Items.push(['i010', 'Frank\'s RedHot', 'Either', 'Pantry', '', '', 'Always', '', '', '', '', '', '', '', '', ''],
+    ['i011', 'Chicken breasts', 'Either', 'Meat', '', '', 'Always', '', '', '', '', '', '', '', '', ''],
+    ['i012', 'Shrimp', 'WF', 'Meat', '', '', 'Always', '', '', '', '', '', '', '', '', '']);
+  t.Meals.push(['m02', 'Buffalo Chicken Wraps', 'i010;i011', '', 'dinner', '', ''],
+    ['m03', 'Taco Night', 'i011', '', 'dinner', '', ''],
+    ['m04', 'Boiled Shrimp', 'i012;i005', "From Kim's wish (r1).", 'dinner', '', ''],
+    ['m05', 'Mac & Cheese', 'i002', '', 'dinner', '', '']);
+  if (extra) extra(t);
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  const today = b.isoDate(new Date());
+  const rv = rows(b, 'Review'), H = rv[0];
+  const add = (o) => rv.push(H.map((h) => (o[h] === undefined ? '' : o[h])));
+  const daily = () => { const st = b._ss.getSheetByName('Settings')._data; const ct = st.find((x) => x[0] === 'cards_through'); if (ct) ct[1] = ''; return b.call({ action: 'state', pass: PASS, by: 'Kim' }); };
+  const open = (who) => { const all = rows(b, 'Review'), h = all[0]; return all.slice(1).map((x) => { const o = {}; h.forEach((k, i) => (o[k] = x[i])); return o; }).filter((o) => o.status === 'open' && (!who || o.audience === who)); };
+  return { b, today, add, daily, open };
+}
+
+test('💭 Still love it? after 2 head-to-head losses, once; the answer is the new vote (api 76)', () => {
+  const g = girlsSetup();
+  const d0 = g.b.addDays(g.today, -10), d1 = g.b.addDays(g.today, -5);
+  g.add({ id: 'r101', created: d0, type: 'vote', detail: 'Dinner vote: how do you feel about Taco Night? (m03) Options: 😍; 🙂; 😐; 👎', status: 'answered', answer: '😍 (Kim)', audience: 'Kim', answered_at: d0 });
+  g.add({ id: 'r102', created: d1, type: 'pick', detail: '🥊 Head-to-head! Which dinner do you like more: Taco Night or Mac & Cheese? (m03) (m05) Options: Taco Night; Mac & Cheese; Same', status: 'closed', answer: 'Mac & Cheese (Kim)', audience: 'Kim', answered_at: d1 });
+  g.add({ id: 'r103', created: d1, type: 'pick', detail: '🥊 Head-to-head! Which dinner do you like more: Boiled Shrimp or Taco Night? (m04) (m03) Options: Boiled Shrimp; Taco Night; Same', status: 'closed', answer: 'Boiled Shrimp (Kim)', audience: 'Kim', answered_at: d1 });
+  const r = g.daily();
+  assert.strictEqual(r.ok, true, r.error);
+  const card = g.open('Kim').find((o) => o.type === 'vote' && /^💭/.test(o.detail));
+  assert.ok(card, 'a Still love it? card');
+  assert.match(card.detail, /other dinners over Taco Night in 2 head-to-heads\. Still love it\? \(m03\)/);
+  assert.ok(r.state.review.some((x) => x.id === card.id), 'not hidden as a repeat');
+  const a = g.b.call({ action: 'reviewAnswer', pass: PASS, by: 'Kim', id: card.id, answer: '😐 (Kim)' });
+  assert.strictEqual(a.ok, true, a.error);
+  assert.strictEqual(a.state.mealStats.m03.voters.Kim, '😐');
+  g.daily();
+  assert.ok(!g.open('Kim').some((o) => /^💭/.test(o.detail)), 'not asked again');
+});
+
+test('eating style: mild_only flags buffalo, less_meat flags meat (not shrimp); no head-to-heads with them (api 76)', () => {
+  const g = girlsSetup((t) => t.Settings.push(['mild_only', 'Kim'], ['less_meat', 'Kim']));
+  g.add({ id: 'r101', created: g.today, type: 'vote', detail: 'Dinner vote: how do you feel about Buffalo Chicken Wraps? (m02)', status: 'answered', answer: '😍 (Kim)', audience: 'Kim', answered_at: g.today });
+  const r = g.daily();
+  assert.deepStrictEqual(r.state.mealFlags.m02, { spicy: true, meat: true });
+  assert.deepStrictEqual(r.state.mealFlags.m03, { spicy: false, meat: true });
+  assert.ok(!r.state.mealFlags.m04, 'shrimp is not meat');
+  assert.deepStrictEqual(r.state.eatStyle.Kim, { mild: true, lessMeat: true });
+  const c = g.open('Kim').find((o) => /^💭/.test(o.detail));
+  assert.match(c.detail, /Buffalo Chicken Wraps is on the spicy side, and you like mild food\. Still love it\? \(m02\)/);
+  assert.ok(!g.open('Kim').some((o) => o.type === 'pick' && /\(m0[23]\)/.test(o.detail)), 'no head-to-heads with meals that clash');
+});
+
+test('repeats: a second vote on a meal and a same-worded question are hidden and closed (api 76)', () => {
+  const g = girlsSetup();
+  const d0 = g.b.addDays(g.today, -3);
+  g.add({ id: 'r101', created: d0, type: 'vote', detail: 'Dinner vote: how do you feel about Taco Night? (m03)', status: 'answered', answer: '🙂 (Kim)', audience: 'Kim', answered_at: d0 });
+  g.add({ id: 'r102', created: g.today, type: 'vote', detail: 'Dinner vote: how do you feel about 🌮 Taco Night? (m03) Options: 😍; 🙂; 😐; 👎', status: 'open', audience: 'Kim' });
+  g.add({ id: 'r103', created: d0, type: 'vote', detail: 'Dinner vote: how do you feel about Mac & Cheese? (m05)', status: 'answered', answer: 'Not what we had (Kim)', audience: 'Kim', answered_at: d0 });
+  g.add({ id: 'r104', created: g.today, type: 'vote', detail: 'Dinner vote: how do you feel about Mac & Cheese? (m05)', status: 'open', audience: 'Kim' });
+  g.add({ id: 'r105', created: d0, type: 'profile', detail: 'How do you eat these days? Options: Everything; Less meat', status: 'answered', answer: 'Less meat (Kim)', audience: 'Kim', answered_at: d0 });
+  g.add({ id: 'r106', created: g.today, type: 'profile', detail: '🥗 How do you eat these days? Options: Everything; Less meat', status: 'open', audience: 'Kim' });
+  g.add({ id: 'r107', created: g.today, type: 'profile', detail: 'Favorite soup?', status: 'open', audience: 'Kim' });
+  g.add({ id: 'r108', created: g.today, type: 'vote', detail: 'Dinner vote: how do you feel about Mac & Cheese? (m05)', status: 'open', audience: 'Lee' });
+  let s = g.b.call({ action: 'state', pass: PASS, by: 'Kim' }).state;
+  const ids = s.review.map((x) => x.id);
+  ['r102', 'r104', 'r106'].forEach((id) => assert.ok(ids.indexOf(id) < 0, id + ' hidden'));
+  ['r107', 'r108'].forEach((id) => assert.ok(ids.indexOf(id) >= 0, id + ' shown'));
+  g.daily();
+  const all = rows(g.b, 'Review'), h = all[0];
+  const st = (id) => all.find((x) => x[0] === id)[h.indexOf('status')];
+  assert.strictEqual(st('r102'), 'closed'); assert.strictEqual(st('r106'), 'closed'); assert.strictEqual(st('r107'), 'open');
+  // Once we've made Mac & Cheese since the "Not what we had", the vote is fair again.
+  rows(g.b, 'Plan').push([g.today, '', 'm05', g.b.addDays(g.today, -1), 'dinner', '', '']);
+  g.add({ id: 'r109', created: g.today, type: 'vote', detail: 'Dinner vote: how do you feel about Mac & Cheese? (m05)', status: 'open', audience: 'Kim' });
+  s = g.b.call({ action: 'state', pass: PASS, by: 'Kim' }).state;
+  assert.ok(s.review.some((x) => x.id === 'r109'));
+});
+
+test('missions: at most 2 a kid, never the same item to the same kid within 14 days (api 76)', () => {
+  const g = girlsSetup((t) => {
+    for (let n = 20; n < 30; n++) t.Items.push(['i0' + n, 'Thing ' + n, 'GE', 'Pantry', '', '', 'Always', '', '', '3', '2026-01-01', '2026-01-01', '7', '', '', '']);
+  });
+  g.add({ id: 'r101', created: g.b.addDays(g.today, -5), type: 'check', detail: 'Go check the Thing 20: how much do we have? (i020) Options: Plenty', status: 'closed', answer: 'Some (Kim)', audience: 'Kim' });
+  g.daily();
+  const kim = g.open('Kim').filter((o) => o.type === 'check'), lee = g.open('Lee').filter((o) => o.type === 'check');
+  assert.ok(kim.length <= 2 && lee.length <= 2, 'cap 2: ' + kim.length + '/' + lee.length);
+  assert.ok(kim.length + lee.length >= 3, 'still some missions');
+  assert.ok(!kim.some((o) => /\(i020\)/.test(o.detail)), 'Kim not sent to Thing 20 again');
+});
+
+test('⭐ made: meals from ideas and notes, kid picks on the plan, heard lines (api 76)', () => {
+  const g = girlsSetup((t) => {
+    t['Meal Ideas'].push(['x001', '2026-11-28', 'Lee', 'mac and cheese', 'done', 'm05', '']);
+    t.Plan[0].push('asked_by'); t.Plan.slice(1).forEach((r) => r.push(''));
+    t.Review[0].push('heard');
+  });
+  rows(g.b, 'Plan').push([g.today, '', 'm03', g.b.addDays(g.today, 2), 'dinner', '', '', 'Kim']);
+  g.add({ id: 'r101', created: g.today, type: 'profile', detail: 'Snack instead?', status: 'closed', answer: 'String cheese (Kim)', audience: 'Kim', answered_at: g.today, heard: '🧀 String cheese went on the List for your snacks.' });
+  const s = g.b.call({ action: 'state', pass: PASS, by: 'Kim' }).state;
+  assert.deepStrictEqual(s.made.Kim.meals, ['m04']);
+  assert.deepStrictEqual(s.made.Lee.meals, ['m05']);
+  assert.strictEqual(s.made.Kim.picks[0].meal_id, 'm03');
+  assert.strictEqual(s.made.Kim.heard[0].text, '🧀 String cheese went on the List for your snacks.');
+});

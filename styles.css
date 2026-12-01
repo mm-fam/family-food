@@ -1133,3 +1133,12 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .week-nav { display: flex; gap: 8px; justify-content: flex-end; position: sticky; bottom: 0; background: var(--card); padding-top: 8px; }
 .week-nav .btn-primary { flex: 1; }
 .week-sum .row-name { font-weight: 600; }
+
+/* ⭐ You made this happen + eating-style notes (Dec 1) */
+.made-btn { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; border: 0; cursor: pointer; font: inherit; color: inherit; }
+.made-btn b { font-size: 15px; }
+.fit-note { background: var(--req-bg); border-radius: 12px; padding: 8px 12px; }
+.fit-note .pr-list { margin: 0; padding-left: 0; list-style: none; color: var(--req-ink); font-size: 14px; }
+.pr-list.heard li { margin: 6px 0; }
+.vote-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.vote-chip { border: 1px solid var(--line); background: var(--card, #fff); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; color: inherit; cursor: pointer; }

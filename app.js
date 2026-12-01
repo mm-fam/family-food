@@ -2970,10 +2970,33 @@
     return h;
   }
 
+  // Eating style (Dec 1, api 76): Settings mild_only / less_meat → a meal that doesn't fit someone says so.
+  const canMade = () => Number(D().api || 0) >= 76;
+  function clashOf(m, who) {
+    const f = (D().mealFlags || {})[m && m.id], st = (D().eatStyle || {})[who];
+    if (!f || !st) return '';
+    return f.spicy && st.mild ? 'spicy' : f.meat && st.lessMeat ? 'meat' : '';
+  }
+  const CLASH_TAG = { spicy: '🔥 Spicy for you', meat: '🥩 Has meat' };
+  function fitBlock(m) {
+    const fam = (D().settings.parents || []).concat(D().settings.kids || []);
+    const who = amParent() ? fam : [S.me];
+    const lines = who.map((p) => {
+      const c = clashOf(m, p);
+      if (!c) return '';
+      const me = String(p).toLowerCase() === String(S.me).toLowerCase();
+      return '<li>' + (c === 'spicy' ? '🔥 On the spicy side: ' + (me ? 'you like' : esc(p) + ' likes') + ' mild food.'
+        : '🥩 Has meat: ' + (me ? 'you eat' : esc(p) + ' eats') + ' less meat' + (me ? '' : ' (smaller portion or a side)') + '.') + '</li>';
+    }).filter(String);
+    return lines.length ? '<div class="is-block fit-note"><ul class="pr-list">' + lines.join('') + '</ul></div>' : '';
+  }
+
   // Kind shows as a small tag; no 🥣 / 🥪 / 🍎 icons, the meal's own emoji does the talking (owner, Nov 7).
   function mealRow(m) {
     const showKind = canSlots() && kindOf(m) !== 'dinner';
-    const tags = (showKind ? ['<span class="stat-tag kind">' + esc(slotLabel(kindOf(m))) + '</span>'] : []).concat(mealTags(m));
+    const clash = clashOf(m, S.me);
+    const tags = (showKind ? ['<span class="stat-tag kind">' + esc(slotLabel(kindOf(m))) + '</span>'] : []).concat(mealTags(m))
+      .concat(clash ? ['<span class="stat-tag meh">' + CLASH_TAG[clash] + '</span>'] : []);
     return '<div class="row"><button class="row-main" data-act="open-meal" data-id="' + m.id + '"><span class="row-name">' + (featureOf(m) ? '<span class="hero-star" title="' + esc(featureOf(m).badge) + '">🌟</span>' : '') + esc(m.name) + '</span>' +
       '<span class="row-meta">' + mealItems(m).map((id) => itemById(id)).filter(Boolean).map((i) => esc(i.name)).join(', ') + '</span>' +
       (tags.length ? '<span class="tags">' + tags.join('') + '</span>' : '') + '</button></div>';
@@ -3174,6 +3197,7 @@
         return '<li class="' + (v ? '' : 'none') + '"><span class="vote-who">' + esc(p) + '</span><span class="vote-what">' + (v ? '<span class="vote-emoji">' + v + '</span> ' + esc(VOTE_LABEL[v] || '') : 'No vote yet') + '</span></li>';
       }).join('') + '</ul>' +
       (st.matchups ? '<p class="note">Won ' + (st.wins || 0) + ' of ' + st.matchups + ' head-to-heads.</p>' : '') +
+      (canMealVote() && voteOf(S.me) && !(sh && sh.voting) ? '<p class="note">Changed your mind? Tap your vote to change it. Your newest vote is the one that counts.</p>' : '') +
       (!n && !canMealVote() ? '<p class="note">Votes come from the Inbox dinner votes and How was it? cards.</p>' : '') + '</div>';
   }
 
@@ -3235,6 +3259,7 @@
     let h = '<div class="is-head"><div>' + (featureOf(m) ? '<div class="hero-badge in-card">' + esc(featureOf(m).badge) + '</div>' : '') + '<h2>' + esc(m.name) + '</h2>' + (featureOf(m) && featureOf(m).line ? '<p class="hero-line in-card">' + esc(featureOf(m).line) + '</p>' : '') + (mealTags(m).length ? '<div class="tags">' + mealTags(m).join('') + '</div>' : '') + '</div>' +
       '<button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>';
     h += recipeButton(m);
+    h += fitBlock(m);
     const kidAsks = canV9() && isKid(S.me);
     if (kidAsks) {
       const pending = mealRequests().find((x) => !x.date && x.meal.id === m.id && String(x.who).toLowerCase() === String(S.me).toLowerCase());
@@ -3309,6 +3334,60 @@
       (kid ? ' once a parent says yes.' : ', usually by the next morning.') + '</p>' +
       '<label class="sr" for="idea-text">Meal idea</label><textarea id="idea-text" class="field idea-text" data-input="draft" data-field="text" rows="8" placeholder="e.g. Sheet-pan chicken fajitas: chicken thighs, 3 bell peppers, onion, fajita seasoning, tortillas…">' + esc(sh.text || '') + '</textarea>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-act="save-idea"' + (String(sh.text || '').trim() ? '' : ' disabled') + '>Send to Poppy</button></div>';
+  }
+
+  // ⭐ You made this happen (Dec 1, owner; a kid: "nothing is being accounted for"). Meals that came from your
+  // ideas, your picks that made the plan, what Poppy did with your answers, and your votes (tap to change).
+  function myMade() {
+    const all = D().made || {};
+    const k = Object.keys(all).find((w) => w.toLowerCase() === String(S.me).toLowerCase());
+    return k ? all[k] : null;
+  }
+  function viewMadeButton() {
+    if (!canMade() || !S.me) return '';
+    const x = myMade();
+    if (!x) return '';
+    const bits = [];
+    if (x.meals.length) bits.push(x.meals.length + (x.meals.length === 1 ? ' meal' : ' meals') + ' from your ideas');
+    if (x.picks.length) bits.push(x.picks.length + (x.picks.length === 1 ? ' pick' : ' picks') + ' on the plan');
+    if (x.heard.length) bits.push(x.heard.length + (x.heard.length === 1 ? ' thing' : ' things') + ' Poppy changed');
+    if (!bits.length && !isKid(S.me)) return '';
+    return '<button type="button" class="card made-btn" data-act="made-open"><b>⭐ You made this happen</b><span class="note">' +
+      esc(bits.length ? bits.join(' · ') : 'Your ideas, picks and votes') + ' ›</span></button>';
+  }
+  function viewMadeSheet() {
+    const x = myMade() || { meals: [], picks: [], heard: [] };
+    const head = '<div class="is-head"><div><h2>⭐ You made this happen</h2><div class="is-sub">' + esc(S.me) + '</div></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>';
+    const mealBtn = (id, meta) => { const m = mealById(id); return m ? '<div class="row"><button class="row-main" data-act="open-meal" data-id="' + m.id + '"><span class="row-name">' + esc(m.name) + '</span>' + (meta ? '<span class="row-meta">' + esc(meta) + '</span>' : '') + '</button></div>' : ''; };
+    let h = head;
+    const st = (D().eatStyle || {})[Object.keys(D().eatStyle || {}).find((w) => w.toLowerCase() === String(S.me).toLowerCase())];
+    if (st) h += '<div class="is-block first"><div class="is-label">Poppy knows</div><p class="is-fact">' +
+      esc([st.mild ? 'You like mild food' : '', st.lessMeat ? 'you eat less meat' : ''].filter(String).join(' and ')) + '. Meals that don’t fit say so, and Poppy won’t push them on you.</p></div>';
+    const meals = x.meals.map((id) => {
+      const sm = statOf(id) || {};
+      return mealBtn(id, sm.next ? 'Next: ' + (sm.next === D().today ? 'today' : dayName(sm.next) + ' ' + md(sm.next)) : sm.made ? 'Made ' + sm.made + '×' : 'In Our meals');
+    }).filter(String);
+    h += '<div class="is-block' + (st ? '' : ' first') + '"><div class="is-label">🍽 Meals from your ideas · ' + meals.length + '</div>' +
+      (meals.length ? meals.join('') : '<p class="note">Got a meal you love? Tap 💡 Idea on Meals, or answer a “what should we try?” card. Your ideas end up here.</p>') + '</div>';
+    if (x.picks.length) h += '<div class="is-block"><div class="is-label">📅 Your picks on the plan</div>' + x.picks.map((p) => {
+      const when = (p.date === D().today ? 'Today' : dayName(p.date) + ' ' + md(p.date)) + ' · ' + slotLabel(p.slot).toLowerCase();
+      return mealBtn(p.meal_id, when + (p.had === true ? ' · ✓ we had it' : p.had === false ? ' · plans changed' : p.date >= D().today ? ' · coming up' : ''));
+    }).join('') + '</div>';
+    h += '<div class="is-block"><div class="is-label">👂 Poppy heard you</div>' + (x.heard.length
+      ? '<ul class="pr-list heard">' + x.heard.map((y) => '<li>' + esc(y.text) + (y.at ? ' <small class="note">' + esc(md(y.at)) + '</small>' : '') + '</li>').join('') + '</ul>'
+      : '<p class="note">When your answers change what we buy or cook, it shows up here.</p>') + '</div>';
+    const groups = { '😍': [], '🙂': [], '😐': [], '👎': [] };
+    (D().meals || []).forEach((m) => {
+      const v = ((statOf(m.id) || {}).voters) || {};
+      const k = Object.keys(v).find((w) => w.toLowerCase() === String(S.me).toLowerCase());
+      if (k && groups[v[k]]) groups[v[k]].push(m);
+    });
+    const nv = Object.keys(groups).reduce((t, e) => t + groups[e].length, 0);
+    h += '<div class="is-block"><div class="is-label">🗳 Your votes · ' + nv + '</div>' + (nv ? Object.keys(groups).filter((e) => groups[e].length).map((e) =>
+      '<div class="wk"><div class="wk-label">' + e + ' ' + esc(VOTE_LABEL[e]) + '</div><div class="vote-chips">' + groups[e].map((m) =>
+        '<button type="button" class="vote-chip" data-act="open-meal" data-id="' + m.id + '">' + esc(m.name) + '</button>').join('') + '</div></div>').join('') +
+      '<p class="note">Changed your mind? Tap a meal, then tap your vote to change it.</p>' : '<p class="note">Vote on meals from their meal card or the Inbox.</p>') + '</div>';
+    return h;
   }
 
   function viewIdeaView(sh) {
@@ -3808,7 +3887,9 @@
     const m = X.missions;
     return '<h3 class="pr-h">⚡ Kids get more chances</h3>' +
       '<p class="note">The leaderboard is a race, and the kids get more ways to score than Mom and Dad. Same points per card for everyone; the kids just get more cards.</p>' +
-      '<ul class="pr-list"><li><b>🔎 Missions every day:</b> whoever is <b>behind</b> this week gets <b>' + m.behind + '</b>, the leader gets ' + m.lead + ', and when you’re tied you each get ' + m.tied + '. Extra ones say “⚡ Catch-up mission!”. Parents don’t get missions. On school days (Mon–Fri, 7:30 to 4:30) missions wait for home; tap “I’m home” if you’re home early.</li>' +
+      '<ul class="pr-list"><li><b>🔎 Missions every day:</b> ' + (m.behind === m.lead && m.lead === m.tied
+        ? 'up to <b>' + m.lead + '</b> each, and whoever is <b>behind</b> this week gets first pick. Nobody is sent to check the same thing twice in two weeks.'
+        : 'whoever is <b>behind</b> this week gets <b>' + m.behind + '</b>, the leader gets ' + m.lead + ', and when you’re tied you each get ' + m.tied + '. Extra ones say “⚡ Catch-up mission!”.') + ' Parents don’t get missions. On school days (Mon–Fri, 7:30 to 4:30) missions wait for home; tap “I’m home” if you’re home early.</li>' +
       '<li><b>🧾 Did we get it?:</b> each kid gets up to ' + X.settle + ' a day, and whoever is behind gets first pick.</li>' +
       '<li><b>💬 Questions:</b> kids’ decks are kept fuller (' + X.qa + ' cards) than the parents’.</li>' +
       '<li>“Behind” is checked once a day, when the day’s cards are made, using this week’s points (Mon–Sun). Pass your sister and the extra missions switch to her the next day.</li></ul>';
@@ -3837,6 +3918,7 @@
     if (kids.length < 2) return '';
     const top = Math.max.apply(null, kids.map((k) => P.week[k] || 0));
     const mine = P.week[S.me] || 0;
+    if (P.extra.missions.behind === P.extra.missions.lead) return ''; // Dec 1: same missions for both; the catch-up bonus line says the rest
     if (kids.every((k) => (P.week[k] || 0) === top)) return '<div class="note board-foot">⚡ Tied! You each get ' + P.extra.missions.tied + ' missions tomorrow.</div>';
     return mine < top ? '<div class="note board-foot">⚡ You’re ' + (top - mine) + ' behind: ' + P.extra.missions.behind + ' missions for you tomorrow. Catch up!</div>'
       : '<div class="note board-foot">⚡ You’re in the lead! Whoever is behind gets extra missions, so keep going.</div>';
@@ -3930,7 +4012,7 @@
 
   function viewAsk() {
     const deck = askDeck();
-    const top = viewScoreboard() + viewApprovals() + viewHomeWaiting();
+    const top = viewScoreboard() + viewMadeButton() + viewApprovals() + viewHomeWaiting();
     if (!deck.length) {
       const napping = myQuestions(true).length, nb = nextBack();
       const when = nb ? (nb.toDateString() === new Date().toDateString() ? 'at ' + nb.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'tomorrow') : '';
@@ -4017,13 +4099,16 @@
 
   // What a vote card says: right after the meal it asks how it was; otherwise a line says whether we've had it.
   function voteMealName(r) { const m = mealById(voteMealId(r)); return m ? m.name : ''; }
+  const isStillLove = (r) => /^💭 /.test(String(r.detail || '')); // api 76: a second ask on purpose; no timing line
   function voteQuestion(r, q) {
+    if (isStillLove(r)) return q;
     if (voteTiming(r) !== 'after' || !voteMealName(r)) return q;
     const st = (D().mealStats || {})[voteMealId(r)];
     const when = st.last === addDays(D().today, -1) ? 'yesterday' : st.last === D().today ? 'today' : 'on ' + dayName(st.last);
     return 'You had ' + voteMealName(r) + ' ' + when + '. How was it?';
   }
   function voteTagHtml(r) {
+    if (isStillLove(r)) return '';
     const t = voteTiming(r);
     if (!t) return '';
     const st = (D().mealStats || {})[voteMealId(r)] || {};
@@ -4215,6 +4300,7 @@
 
     if (sh.type === 'item') inner = viewItemSheet(sh);
     if (sh.type === 'mealcard') inner = viewMealCard(sh);
+    if (sh.type === 'made') inner = viewMadeSheet(sh);
     if (sh.type === 'idea') inner = viewIdeaSheet(sh);
     if (sh.type === 'ideaview') inner = viewIdeaView(sh);
     if (sh.type === 'day') inner = viewDaySheet(sh);
@@ -4620,6 +4706,7 @@
     },
     'add-new': () => { const q = S.query; S.query = ''; addNew(q); },
     'close-x': () => { S.sheet = null; render(); },
+    'made-open': () => { S.sheet = { type: 'made' }; render(); },
     'row-qty': (el) => {
       const r = sheetRow(); if (!r) return;
       const lb = byLb(r.item_id);

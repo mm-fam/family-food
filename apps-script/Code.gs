@@ -153,11 +153,14 @@ const POINTS_LOG_DAYS = 120; // pointsLog sends answers from this many days back
 const HELPED_OPTIONS = 'Cooked it; Helped; Not this time';
 const HELPED_EXPIRE_DAYS = 3;
 // Missions (Inbox step 3): "go check how much X we have" cards for the kids, every day.
-const MISSIONS_PER_KID = 3;      // fallback when there's only one kid
+const MISSIONS_PER_KID = 2;      // fallback when there's only one kid
 // The girls' race (owner, Nov 2): kids get more scoring cards than parents, and whoever is behind this week
 // (Mon–Sun points, counted when the day's cards are made) gets extra missions so the lead keeps changing.
 // Parents never get catch-up help. Shown on Inbox → How points work (state.points.race).
-const KID_MISSIONS = { lead: 3, tied: 4, behind: 5 };
+// Dec 1 (owner: the girls' Inbox was mostly chores): at most 2 a day each. Whoever is behind still picks first and
+// her catch-up bonus still pays extra, she just doesn't get more chores.
+const KID_MISSIONS = { lead: 2, tied: 2, behind: 2 };
+const MISSION_KID_COOLDOWN = 14;  // the same kid isn't sent to check the same item again for this many days
 const MISSION_EXPIRE_DAYS = 2;     // a check goes stale fast; unanswered ones close
 const MISSION_RECHECK_DAYS = 3;    // skip items someone already looked at this recently
 const MISSION_PLAN_DAYS = 3;
@@ -447,7 +450,12 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      what to buy ("brownie mix, whipped cream") swaps the row for those items when every part matches one;
 //      Take it off skips the row.
 // 75 = Use soon's Still good no longer knocks down a Plenty logged the same day (state.stock); app: 🗓 Set the week.
-const API_VERSION = 75;
+// 76 = (owner, Dec 1: the girls' experience) 💭 Still love it? vote cards (2+ head-to-head losses since a 😍 / 🙂, or the
+//      meal clashes with Settings mild_only / less_meat); repeat cards (a vote on a meal already voted on, a question
+//      worded the same as one answered in 90 days) are hidden in state and closed by dailyCards; kids' missions capped at
+//      2 a day, no same item to the same kid within 14 days, a meal's checks go to a kid it fits; head-to-heads skip
+//      meals that don't fit you; state.mealFlags / eatStyle / made (⭐ You made this happen; Review `heard`).
+const API_VERSION = 76;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -848,6 +856,8 @@ function buildState() {
 
   const meals = readTab(TABS.meals);
   const reviewAll = readTab(TABS.review);
+  let planAll = readTab(TABS.plan);
+  if (tab('Plan Archive')) planAll = planAll.concat(readTab('Plan Archive'));
 
   return {
     api: API_VERSION,
@@ -866,7 +876,10 @@ function buildState() {
     outPlaces: outPlaces(),
     ordered: recentlyOrdered(today, list), // api 67
     weekOf: weekOf(today),
-    review: reviewAll.filter((r) => r.status === 'open').map(stripRow),
+    review: (function () { const reps = repeatCards(reviewAll, planAll, today); return reviewAll.filter((r) => r.status === 'open' && !reps[r.id]).map(stripRow); })(),
+    mealFlags: mealFlags(meals, items), // Dec 1: {mNN: {spicy, meat}}
+    eatStyle: eatStyle(settings),       // Dec 1: {name: {mild, lessMeat}} from Settings mild_only / less_meat
+    made: madeHappen(meals, today),     // Dec 1: ⭐ You made this happen
     answeredToday: answeredToday(reviewAll, today),
     cardStats: cardStats(reviewAll, today, people()),
     away: awayNow() ? awayWindow().until : '',
@@ -1695,13 +1708,13 @@ function makeMissions(today, kids, review, plan, mealOf) {
   const ordered = recentlyOrdered(today, listRows); // api 67
   const ok = (id) => byId[id] && !onList[id] && !seen[id];
   const picks = [];
-  const take = (id, why) => { if (ok(id) && picks.every((p) => p.id !== id)) picks.push({ id: id, why: why }); };
+  const take = (id, why, meal) => { if (ok(id) && picks.every((p) => p.id !== id)) picks.push({ id: id, why: why, meal: meal || '' }); };
   plan.filter((p) => { const d = planDate(p); return d && d >= today && daysBetween(today, d) < MISSION_PLAN_DAYS && !isLeftover(p) && (mealOf[p.meal_id] || (p.item_id && byId[p.item_id])); })
     .sort((a, b) => (planDate(a) < planDate(b) ? -1 : 1))
     .forEach((p) => {
       if (mealOf[p.meal_id]) String(mealOf[p.meal_id].item_ids || '').split(/[;,\s]+/).filter(String)
         .filter((id) => !(byId[id] && /^y/i.test(String(byId[id].pantry || '')))) // api 54: pantry staples aren't checked for meals
-        .forEach((id) => take(id, mealOf[p.meal_id].name));
+        .forEach((id) => take(id, mealOf[p.meal_id].name, p.meal_id));
       else take(p.item_id, byId[p.item_id].name); // a planned item (api 30)
     });
   const staple = {};
@@ -1714,13 +1727,29 @@ function makeMissions(today, kids, review, plan, mealOf) {
   const race = kidRace(today, kids);
   const order = kids.slice().sort((a, b) => (race.week[a] || 0) - (race.week[b] || 0));
   const left = {}; order.forEach((k) => (left[k] = race.missions[k]));
+  // Dec 1: no kid is sent to check the same item twice in MISSION_KID_COOLDOWN days, and a meal's ingredient checks
+  // go to a kid that meal fits (buffalo-dinner checks went to the kid who likes mild food).
+  const recent = {};
+  review.forEach((r) => {
+    if (r.type !== 'check' || !r.created || daysBetween(String(r.created).slice(0, 10), today) >= MISSION_KID_COOLDOWN) return;
+    const m = String(r.detail).match(/\((i\d{3,})\)/); if (m) recent[String(r.audience) + '|' + m[1]] = true;
+  });
+  const style = eatStyle();
+  const flags = mealFlags(Object.keys(mealOf).map((k) => mealOf[k]), items);
   const out = [];
   const given = {};
-  let i = 0;
-  while (i < picks.length && order.some((k) => left[k] > 0)) {
+  const used = {};
+  const fits = (kid, p) => !recent[kid + '|' + p.id];
+  const nice = (kid, p) => !p.meal || !clashWhy(flags, style, p.meal, kid);
+  let more = true;
+  while (more) {
+    more = false;
     order.forEach((kid) => {
-      if (i >= picks.length || left[kid] <= 0) return;
-      const p = picks[i++];
+      if (left[kid] <= 0) return;
+      const free = picks.filter((p) => !used[p.id] && fits(kid, p));
+      const p = free.find((x) => nice(kid, x) || !order.some((k) => k !== kid && left[k] > 0 && fits(k, x) && nice(k, x))) || null;
+      if (!p) return;
+      used[p.id] = true; more = true;
       left[kid]--;
       given[kid] = (given[kid] || 0) + 1;
       const extra = race.behind.indexOf(kid) >= 0 && given[kid] > KID_MISSIONS.lead;
@@ -2638,6 +2667,7 @@ function makePicks(today, everyone, review, meals) {
   const stats = mealStats(meals, today);
   const kindOf = (m) => (SLOTS.indexOf(String(m.kind || '').toLowerCase()) >= 0 ? String(m.kind).toLowerCase() : 'dinner');
   const known = meals.filter((m) => stats[m.id] && (stats[m.id].made > 0 || Object.keys(stats[m.id].voters).length));
+  const style = eatStyle(), flags = mealFlags(meals, readTab(TABS.items)); // Dec 1: no head-to-heads with a meal that doesn't fit you
   const dayNum = Math.floor(new Date(today + 'T12:00:00').getTime() / 86400000);
   everyone.forEach((who, k) => {
     const mine = review.filter((r) => r.type === 'pick' && String(r.audience) === who);
@@ -2653,6 +2683,7 @@ function makePicks(today, everyone, review, meals) {
       for (let j = i + 1; j < known.length; j++) {
         const a = known[i], b = known[j];
         if (kindOf(a) !== kindOf(b) || asked[[a.id, b.id].sort().join('|')]) continue;
+        if (clashWhy(flags, style, a.id, who) || clashWhy(flags, style, b.id, who)) continue;
         const va = stats[a.id].voters[who], vb = stats[b.id].voters[who];
         const sa = stats[a.id].score, sb = stats[b.id].score;
         let rank = 3;
@@ -2669,6 +2700,194 @@ function makePicks(today, everyone, review, meals) {
       const clean = (n) => String(n).replace(/[;?]/g, '').trim();
       out.push({ type: 'pick', audience: who, detail: '🥊 Head-to-head! Which ' + label + ' do you like more: ' + clean(p.a.name) + ' or ' + clean(p.b.name) + '? (' + p.a.id + ') (' + p.b.id + ') Options: ' + clean(p.a.name) + '; ' + clean(p.b.name) + '; Same' });
     });
+  });
+  return out;
+}
+
+/* ---------------------------------------------------------------- the girls' experience (api 76, Dec 1) */
+// Owner, Dec 1 (a kid: "we keep asking the same questions", "nothing is being accounted for"; a 😍 from her first
+// day still showed on Buffalo Chicken Wraps after she'd picked other dinners over it three times).
+
+// Eating style from Settings (names, comma separated): mild_only = likes mild food, less_meat = eats less meat.
+function eatStyle(st) {
+  st = st || settingsMap();
+  const out = {};
+  const names = (k) => String(st[k] || '').split(',').map((x) => x.trim()).filter(String);
+  names('mild_only').forEach((n) => { out[n] = out[n] || {}; out[n].mild = true; });
+  names('less_meat').forEach((n) => { out[n] = out[n] || {}; out[n].lessMeat = true; });
+  return out;
+}
+// Per meal: spicy (buffalo / hot sauce) and meat (meat, deli meat; fish and shrimp don't count). Worked out from the
+// meal's name and its ingredients, nothing typed.
+const SPICY_RE = /buffalo|spicy|jalape|hot sauce|redhot|cholula|sriracha|hot honey|chili flakes|pepper jack|chipotle/i;
+const MEAT_RE = /pepperoni|salami|prosciutto|deli ham|turkey|bacon|sausage|hot dog|ground beef|ground chicken|chicken|beef|steak|pork|meatball|carnitas|cheeseburger|cheesesteak/i;
+const FISH_RE = /shrimp|fish|salmon|tuna|cod|tilapia|crab|lobster|scallop/i;
+function mealFlags(meals, items) {
+  const byId = {}; (items || []).forEach((i) => (byId[i.id] = i));
+  const out = {};
+  meals.forEach((m) => {
+    const ings = String(m.item_ids || '').split(/[;,\s]+/).filter(String).map((id) => byId[id]).filter(Boolean);
+    const name = String(m.name || '');
+    const spicy = SPICY_RE.test(name) || ings.some((i) => SPICY_RE.test(String(i.name)));
+    const meatItem = (i) => !FISH_RE.test(String(i.name)) && (String(i.group) === 'Meat' || MEAT_RE.test(String(i.name)));
+    const meat = (MEAT_RE.test(name) && !FISH_RE.test(name)) || ings.some(meatItem);
+    if (spicy || meat) out[m.id] = { spicy: spicy, meat: meat };
+  });
+  return out;
+}
+// Why a meal doesn't fit someone: '' when it fits.
+function clashWhy(flags, style, mealId, who) {
+  const f = flags[mealId], s = style[who];
+  if (!f || !s) return '';
+  if (f.spicy && s.mild) return 'spicy';
+  if (f.meat && s.lessMeat) return 'meat';
+  return '';
+}
+
+// 💭 Still love it? Someone's latest vote on a meal is 😍 / 🙂, but since then they've picked the other meal in
+// STILL_LOVE_LOSSES+ head-to-heads with it, or the meal clashes with their eating style. One card per person a day,
+// not again for STILL_LOVE_REASK_DAYS. The answer is an ordinary vote (its emoji replaces the old one).
+const STILL_LOVE_LOSSES = 2;
+const STILL_LOVE_REASK_DAYS = 60;
+const STILL_LOVE_PREFIX = '💭 ';
+function makeStillLove(today, everyone, review, meals, flags, style) {
+  const out = [];
+  const byId = {}; meals.forEach((m) => (byId[m.id] = m));
+  const when = (r) => String(stampOf(r.answered_at) || stampOf(r.created) || '');
+  const vote = {}; // who|meal → {emoji, at}
+  review.forEach((r) => {
+    if ((r.type !== 'vote' && r.type !== 'rate') || !r.answer) return;
+    const id = (String(r.detail).match(/\((m\d{2,})\)/) || [])[1];
+    if (!id || !byId[id]) return;
+    const a = String(r.answer).trim();
+    const e = Object.keys(VOTE_SCORE).find((x) => a.indexOf(x) === 0);
+    if (!e) return;
+    const who = (a.match(/\(([^)]+)\)\s*$/) || [])[1] || r.audience;
+    const k = who + '|' + id, t = when(r);
+    if (!vote[k] || t >= vote[k].at) vote[k] = { e: e, at: t };
+  });
+  const picks = {}; // latest per who + pair
+  review.forEach((r) => {
+    if (r.type !== 'pick' || !r.answer) return;
+    const p = parsePick(r, byId);
+    if (!p) return;
+    const k = p.who + '|' + p.pair.slice().sort().join('|'), t = when(r);
+    if (!picks[k] || t >= picks[k].at) picks[k] = Object.assign({ at: t }, p);
+  });
+  everyone.forEach((who) => {
+    const asked = (id) => review.some((r) => r.type === 'vote' && String(r.audience) === who && String(r.detail).indexOf('(' + id + ')') >= 0 &&
+      (r.status === 'open' || (String(r.detail).indexOf(STILL_LOVE_PREFIX) === 0 && r.created && daysBetween(String(r.created).slice(0, 10), today) <= STILL_LOVE_REASK_DAYS)));
+    const cands = [];
+    meals.forEach((m) => {
+      const v = vote[who + '|' + m.id];
+      if (!v || VOTE_SCORE[v.e] < 3) return;
+      const losses = Object.keys(picks).map((k) => picks[k]).filter((p) => p.who === who && p.pair.indexOf(m.id) >= 0 && p.winner && p.winner !== m.id && p.at > v.at).length;
+      const why = clashWhy(flags, style, m.id, who);
+      if (losses < STILL_LOVE_LOSSES && !why) return;
+      if (asked(m.id)) return;
+      cands.push({ m: m, e: v.e, losses: losses, why: why });
+    });
+    cands.sort((a, b) => b.losses - a.losses);
+    cands.slice(0, 1).forEach((c) => {
+      const kind = String(c.m.kind || 'dinner').toLowerCase();
+      const plural = { breakfast: 'breakfasts', lunch: 'lunches', snack: 'snacks' }[kind] || 'dinners';
+      const verb = c.e === '😍' ? 'love' : 'like';
+      const lead = c.losses >= STILL_LOVE_LOSSES ? 'You picked other ' + plural + ' over ' + c.m.name + ' in ' + c.losses + ' head-to-heads.'
+        : c.why === 'spicy' ? c.m.name + ' is on the spicy side, and you like mild food.'
+          : c.m.name + ' is a meat ' + (kind === 'dinner' ? 'dinner' : 'meal') + ', and you eat less meat now.';
+      out.push({ type: 'vote', audience: who, asked_by: 'Poppy',
+        detail: STILL_LOVE_PREFIX + lead + ' Still ' + verb + ' it? (' + c.m.id + ') Options: 😍; 🙂; 😐; 👎' });
+    });
+  });
+  return out;
+}
+
+// No repeats (Dec 1): open cards that ask something this person already answered. Returns {id: why}.
+// - a vote on a meal they've already voted on (they change it on the meal card instead); after a "Not what we had" /
+//   "didn't have it" (or a vote card on it that closed unanswered), only once we've actually made the meal since;
+// - a question (profile, preference, which, still) about the same items and mostly the same words (75%+, small words
+//   left out) as one they answered in REPEAT_DAYS. "Don't care" (skip) counts as an answer.
+// 💭 Still love it? cards are meant as a second ask, so they're never repeats.
+const REPEAT_DAYS = 90;
+const normQ = (d) => String(d || '').split(/\bOptions:/)[0].replace(/\((?:[rimx]\d+|\d{4}-\d\d-\d\d)\)/g, ' ')
+  .replace(/[^a-z0-9 ]+/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const Q_STOP = ['a', 'an', 'the', 'do', 'does', 'you', 'your', 'yours', 'is', 'are', 'what', 'which', 'how', 'in', 'on', 'of', 'for', 'to', 'it', 'we', 'us', 'our',
+  'and', 'or', 'with', 'at', 'this', 'that', 'these', 'those', 'be', 'would', 'should', 'there', 'any', 'one', 'like', 'type', 'them', 'they', 'quick', 'now', 'still'];
+const qWords = (d) => normQ(d).split(' ').filter((w) => w.length > 1 && Q_STOP.indexOf(w) < 0);
+const qItems = (d) => (String(d || '').match(/\(i\d{3,}\)/g) || []).sort().join('');
+function sameQuestion(a, b) {
+  if (qItems(a) !== qItems(b)) return false;
+  const x = qWords(a), y = qWords(b);
+  if (!x.length || !y.length) return normQ(a) === normQ(b);
+  const inY = x.filter((w) => y.indexOf(w) >= 0).length;
+  const union = x.length + y.filter((w) => x.indexOf(w) < 0).length;
+  return inY / union >= 0.75;
+}
+function repeatCards(review, plan, today) {
+  const out = {};
+  const made = {}; // meal → dates made
+  (plan || []).forEach((p) => { const d = planDate(p); if (p.meal_id && d && d < today && !notMade(p)) (made[p.meal_id] = made[p.meal_id] || []).push(d); });
+  const answered = review.filter((r) => r.answer && String(r.answer).trim() && r.status !== 'open');
+  const whoOf = (r) => (String(r.answer).match(/\(([^)]+)\)\s*$/) || [])[1] || String(r.audience || '');
+  const dayOf = (r) => String(stampOf(r.answered_at) || stampOf(r.created) || '').slice(0, 10);
+  review.forEach((r) => {
+    if (r.status !== 'open') return;
+    const aud = String(r.audience || '');
+    if (!aud || aud === 'parents' || aud === 'all') return;
+    if (r.type === 'vote' && String(r.detail).indexOf(STILL_LOVE_PREFIX) !== 0) {
+      const id = (String(r.detail).match(/\((m\d{2,})\)/) || [])[1];
+      if (!id) return;
+      const prior = answered.filter((x) => (x.type === 'vote' || x.type === 'rate') && whoOf(x) === aud && String(x.detail).indexOf('(' + id + ')') >= 0);
+      // A vote card she was shown before and let close unanswered counts as asked too (a kid saw the same breakfast vote twice).
+      const missed = review.filter((x) => x.id !== r.id && x.type === 'vote' && x.status === 'closed' && !String(x.answer || '').trim() &&
+        String(x.audience) === aud && String(x.detail).indexOf('(' + id + ')') >= 0 && !/^(already voted|not had since|asked before)/.test(String(x.outcome || '')));
+      if (!prior.length && !missed.length) return;
+      if (prior.some((x) => Object.keys(VOTE_SCORE).some((e) => String(x.answer).trim().indexOf(e) === 0))) { out[r.id] = 'already voted'; return; }
+      const last = prior.map(dayOf).concat(missed.map((x) => String(stampOf(x.created) || '').slice(0, 10))).sort().pop();
+      if (!(made[id] || []).some((d) => d > last)) out[r.id] = 'not had since';
+      return;
+    }
+    if (['profile', 'preference', 'which', 'still'].indexOf(String(r.type)) >= 0) {
+      const q = normQ(r.detail);
+      if (!q || /\(r\d+\)/.test(String(r.detail))) return; // a follow-up "(rNNN)" builds on an answer on purpose
+      const hit = answered.find((x) => x.id !== r.id && whoOf(x) === aud && sameQuestion(x.detail, r.detail) &&
+        dayOf(x) && daysBetween(dayOf(x), today) <= REPEAT_DAYS);
+      if (hit) out[r.id] = 'asked before (' + hit.id + ')';
+    }
+  });
+  return out;
+}
+
+// ⭐ You made this happen (Dec 1): per person, the meals that came from their ideas, their picks that made the plan,
+// and "Poppy heard you" lines (Review `heard`, written by the Q&A loop when an answer changed something).
+function madeHappen(meals, today) {
+  const everyone = people();
+  const out = {};
+  everyone.forEach((p) => (out[p] = { meals: [], picks: [], heard: [] }));
+  const find = (n) => everyone.find((p) => p.toLowerCase() === String(n || '').trim().toLowerCase());
+  const add = (who, id) => { const p = find(who); if (p && out[p].meals.indexOf(id) < 0) out[p].meals.push(id); };
+  if (tab(TABS.ideas)) readTab(TABS.ideas).forEach((x) => { if (x.meal_id && /^m\d+$/.test(String(x.meal_id))) add(x.who, String(x.meal_id)); });
+  meals.forEach((m) => {
+    // "From <Name>'s idea …" or "From the idea x003, 2026-11-04 (<Name>, sent from …)".
+    const mm = String(m.notes || '').match(/^From (?:the idea x\d+, [\d-]+ \((\w+)|(\w+)'s )/);
+    if (mm) add(mm[1] || mm[2], m.id);
+  });
+  let plan = readTab(TABS.plan);
+  if (tab('Plan Archive')) plan = plan.concat(readTab('Plan Archive'));
+  plan.forEach((p) => {
+    const who = find(p.asked_by); const d = planDate(p);
+    if (!who || !d || !p.meal_id || !(daysBetween(d, today) <= 60)) return;
+    out[who].picks.push({ date: d, slot: planSlot(p), meal_id: p.meal_id, had: d < today ? !notMade(p) : null });
+  });
+  readTab(TABS.review).forEach((r) => {
+    if (!String(r.heard || '').trim()) return;
+    const who = find((String(r.answer || '').match(/\(([^)]+)\)\s*$/) || [])[1] || r.audience);
+    if (who) out[who].heard.push({ at: String(stampOf(r.answered_at) || stampOf(r.created) || '').slice(0, 10), text: String(r.heard).slice(0, 200) });
+  });
+  everyone.forEach((p) => {
+    out[p].picks.sort((a, b) => (a.date < b.date ? 1 : -1));
+    out[p].heard.sort((a, b) => (a.at < b.at ? 1 : -1));
+    out[p].heard = out[p].heard.slice(0, 40);
   });
   return out;
 }
@@ -2932,6 +3151,12 @@ function dailyCards() {
 
     // Head-to-heads: which of two meals of the same kind do you like more (see makePicks).
     makePicks(today, everyone, review, meals).forEach((m) => add(m));
+
+    // Dec 1: 💭 Still love it? when someone keeps picking other meals over one they voted 😍 / 🙂, or it doesn't fit how
+    // they eat; and close open cards that ask something they already answered (repeatCards).
+    makeStillLove(today, everyone, review, meals, mealFlags(meals, readTab(TABS.items)), eatStyle(st)).forEach((m) => add(m));
+    const reps = repeatCards(review, plan, today);
+    review.forEach((r) => { if (reps[r.id] && r._row) setFields(TABS.review, r._row, { status: 'closed', outcome: reps[r.id] }); });
 
     // api 73: 💭 Pick a meal for the girls (Thu + Mon) and 📊 Poppy's take for the parents (Thu), before Waste learning so a
     // Thursday's toss finding comes with Stop buying it.
