@@ -3712,8 +3712,7 @@
     if (x.picks.length) bits.push(x.picks.length + (x.picks.length === 1 ? ' pick' : ' picks') + ' on the plan');
     if (x.heard.length) bits.push(x.heard.length + (x.heard.length === 1 ? ' thing' : ' things') + ' Poppy changed');
     if (!bits.length && !isKid(S.me)) return '';
-    return '<button type="button" class="card made-btn" data-act="made-open"><b>⭐ You made this happen</b><span class="note">' +
-      esc(bits.length ? bits.join(' · ') : 'Your ideas, picks and votes') + ' ›</span></button>';
+    return '<button type="button" class="made-btn slim" data-act="made-open">⭐ ' + esc(bits.length ? bits.join(' · ') : 'Your ideas, picks and votes') + ' ›</button>';
   }
   function viewMadeSheet() {
     const x = myMade() || { meals: [], picks: [], heard: [] };
@@ -4175,20 +4174,33 @@
         '<div><b>🏁 Scoring starts ' + (addDays(D().today, 1) === D().points.start ? 'tomorrow' : fmtDate(D().points.start)) + '</b><span class="note">Everyone starts at 0. Read the rules now so you’re ready.</span></div></div>' +
         '<div class="score-links"><button type="button" class="link-btn" data-act="points-open" data-tab="rules">ⓘ How points work</button></div></section>';
     }
+    // Dec 5 (Mike: "too much text"): ring + four tiles, nothing else. The rules, prize, catch-up and race
+    // lines live in the sheet the board opens (tap anywhere on it). Prize shows on the board Sat/Sun only.
     const P = D().points, me = S.me;
     const mine = P.today[me] || 0, goal = P.goal || 10, streak = P.streak[me] || 0;
     const pct = Math.min(100, Math.round(100 * mine / goal));
     const people = Object.keys(P.week || {}).sort((a, b) => (P.week[b] || 0) - (P.week[a] || 0));
     const winners = String(P.lastWeekWinner || '').split(' + ');
-    return '<section class="card score">' + viewScoreToggle() + '<div class="score-me">' +
-      '<div class="ring" style="--p:' + pct + '"><b>' + mine + '</b><span>/' + goal + '</span></div>' +
-      '<div><b>' + (mine >= goal ? '🎉 Daily goal done!' : (goal - mine) + (goal - mine === 1 ? ' point' : ' points') + ' to today’s goal') + '</b>' +
-      '<span class="note">' + (streak ? '🔥 ' + streak + '-day streak' : 'Hit ' + goal + ' today to start a streak') + '</span></div></div>' +
-      '<div class="board">' + people.map((p, i) => '<div class="board-p' + (p === me ? ' me' : '') + '"><span class="board-n">' + (winners.indexOf(p) >= 0 ? '👑 ' : '') + esc(p) + '</span><b>' + (P.week[p] || 0) + '</b>' +
-        ((P.streak[p] || 0) ? '<span class="board-s">🔥' + P.streak[p] + '</span>' : '') + '</div>').join('') + '</div>' +
-      '<div class="note board-foot">This week’s points (Mon–Sun)' + (P.lastWeekWinner ? ' · 👑 last week: ' + esc(P.lastWeekWinner) : '') + '</div>' + (P.prize ? '<div class="note board-foot">🏆 Prize: ' + esc(P.prize) + '</div>' : '') + catchupLine() + raceLine() +
-      '<div class="score-links"><button type="button" class="link-btn" data-act="points-open" data-tab="rules">ⓘ How points work</button>' +
-      '<button type="button" class="link-btn" data-act="points-open" data-tab="history">📜 Points history</button></div></section>';
+    const boost = P.catchup && behindNow(me) ? '<span class="board-x">⚡' + multFor(me) + '×</span>' : '';
+    const dow = new Date(D().today + 'T12:00:00').getDay();
+    const head = mine >= goal ? (streak ? '🔥 ' + streak + '-day streak' : '🎉 Goal done') : (goal - mine) + ' to go today';
+    const sub = mine < goal && streak ? '<span class="note">🔥 ' + streak + '-day streak</span>' : '';
+    return '<section class="card score">' + viewScoreToggle() +
+      '<div class="score-tap" role="button" tabindex="0" data-act="points-open" data-tab="rules" aria-label="Points: how it works and history">' +
+      '<div class="score-me"><div class="ring" style="--p:' + pct + '"><b>' + mine + '</b><span>/' + goal + '</span></div>' +
+      '<div><b>' + head + '</b>' + sub + '</div><span class="score-more">›</span></div>' +
+      '<div class="board">' + people.map((p) => '<div class="board-p' + (p === me ? ' me' : '') + '"><span class="board-n">' + (winners.indexOf(p) >= 0 ? '👑 ' : '') + esc(p) + '</span><b>' + (P.week[p] || 0) + '</b>' +
+        (p === me ? boost : '') + '</div>').join('') + '</div>' +
+      (P.prize && (dow === 0 || dow === 6) ? '<div class="note board-foot">🏆 ' + esc(P.prize) + '</div>' : '') +
+      '</div></section>';
+  }
+  // The lines that used to sit under the board, now at the top of How points work.
+  function viewWeekNow() {
+    const P = D().points || {};
+    if (!P.week || preStart()) return '';
+    const bits = '<div class="note board-foot">This week’s points run Mon–Sun' + (P.lastWeekWinner ? ' · 👑 last week: ' + esc(P.lastWeekWinner) : '') + '</div>' +
+      (P.prize ? '<div class="note board-foot">🏆 Prize: ' + esc(P.prize) + '</div>' : '') + catchupLine() + raceLine();
+    return '<div class="week-now">' + bits + '</div>';
   }
 
   /* How points work + Points history (one sheet, two tabs). History needs api 14 (pointsLog). */
@@ -4196,7 +4208,7 @@
     const head = '<div class="is-head"><div><h2>' + (sh.tab === 'history' ? '📜 Points history' : 'ⓘ How points work') + '</h2></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
       '<div class="seg"><button type="button" data-act="points-tab" data-tab="rules" class="' + (sh.tab === 'rules' ? 'on' : '') + '">How it works</button>' +
       '<button type="button" data-act="points-tab" data-tab="history" class="' + (sh.tab === 'history' ? 'on' : '') + '">History</button></div>';
-    return head + '<div class="pts-body">' + (sh.tab === 'history' ? viewPointsHistory(sh) : viewPointsRules()) + '</div>';
+    return head + '<div class="pts-body">' + (sh.tab === 'history' ? viewPointsHistory(sh) : viewWeekNow() + viewPointsRules()) + '</div>';
   }
   function viewPointsRules() {
     const P = D().points || {}, goal = P.goal || 10;
@@ -4230,6 +4242,7 @@
       '<li>Each card pays once, to whoever answered it. A card someone passed to you is yours to score.</li>' +
       '<li>Due soon cards pay ' + rulePts('task') + ' until their deadline, then ' + rulePts('task_late') + '.</li>' +
       (Number(D().api || 0) >= 21 ? '<li>🔎 Missions are how the List gets checked: Poppy picks what to look for. When a kid says we have something (on a mission or on the List), a parent gets “Take it off the List?” and nothing comes off until they say yes. Tapping items on the List yourself earns no points.</li>' : '') +
+      '<li>Everything in the Inbox teaches Poppy what the family needs. A parent makes the final call.</li>' +
       '<li>The “+5” on your phone is a preview; Poppy’s server does the real count, so the numbers can shift a little on the next refresh.</li></ul>' +
       '<h3 class="pr-h">🎯 Daily goal</h3>' +
       '<p class="note">' + goal + ' points in one day (midnight to midnight). The ring on top of the Inbox fills as you go.</p>' +
@@ -4377,13 +4390,11 @@
       const napping = myQuestions(true).length, nb = nextBack();
       const when = nb ? (nb.toDateString() === new Date().toDateString() ? 'at ' + nb.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'tomorrow') : '';
       const waiting = waitingTomorrow();
-      if (waiting) return top + '<div class="ask-done"><div class="ask-done-mark">✓</div><b>That’s it for today</b><span class="note">' +
-        'Nice work. ' + waiting + (waiting === 1 ? ' card can' : ' cards can') + ' wait for tomorrow. Want to keep going? They score the same.</span>' +
+      if (waiting) return top + '<div class="ask-done slim"><span class="ask-done-mark">✓</span><span>That’s it for today · ' + waiting + ' more can wait</span>' +
         '<button type="button" class="btn btn-plain" data-act="inbox-more">Keep going</button></div>';
-      return top + '<div class="ask-done"><div class="ask-done-mark">✓</div><b>All caught up</b><span class="note">' +
-        (napping ? napping + (napping === 1 ? ' card' : ' cards') + ' put off; the next one is back ' + when + '. ' : '') +
-        (heldVotes().length ? heldVotes().length + (heldVotes().length === 1 ? ' meal vote waits' : ' meal votes wait') + ' until the morning after that meal. ' : '') + 'Lunch picks, How was it?, missions and questions show up here.</span></div>' +
-        '<p class="hint">Everything here teaches Poppy what the family needs. A parent makes the final call.</p>';
+      const hv = heldVotes().length;
+      const msg = [napping ? napping + ' put off · back ' + when : '', hv ? hv + (hv === 1 ? ' meal vote opens' : ' meal votes open') + ' the morning after' : ''].filter(Boolean).join(' · ');
+      return top + '<div class="ask-done slim"><span class="ask-done-mark">✓</span><span>' + (msg || 'Nothing new right now') + '</span></div>';
     }
     const r = deck[0];
     const sp = splitOptions(r.detail);

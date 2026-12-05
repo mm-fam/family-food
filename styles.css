@@ -1215,3 +1215,15 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .cdot.cd-blocked { background: #9AA0A6; }
 .cart-status.st-blocked { color: var(--muted, #6B6F76); }
 .blocked-note { color: var(--muted, #6B6F76); }
+/* Dec 5: calmer Inbox top (Mike: "too much text") */
+.score-tap { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.score-tap .score-me > div:nth-child(2) { flex: 1; }
+.score-more { color: var(--muted); font-size: 22px; line-height: 1; }
+.board-x { font-size: 11px; font-weight: 700; color: var(--accent-deep); }
+.score-seg { margin-bottom: 8px; }
+.score-seg button { min-height: 28px; font-size: 12px; }
+.week-now { margin-bottom: 10px; }
+.made-btn.slim { display: block; background: none; padding: 4px 4px 8px; font-size: 14px; color: var(--muted); }
+.ask-done.slim { flex-direction: row; justify-content: center; flex-wrap: wrap; padding: 20px 12px; gap: 8px; color: var(--muted); font-size: 14px; }
+.ask-done.slim .ask-done-mark { width: 24px; height: 24px; font-size: 14px; margin: 0; }
+.ask-done.slim .btn { flex-basis: 100%; max-width: 200px; }
