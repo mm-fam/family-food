@@ -136,7 +136,7 @@
   // so reads are ignored while a write is pending and anything older than the last write is dropped.
   let writing = 0;
   let lastWrite = 0;
-  const READS = { state: 1, ping: 1, itemInfo: 1, pointsLog: 1 };
+  const READS = { state: 1, ping: 1, itemInfo: 1, pointsLog: 1, gamePlan: 1 };
   async function api(action, payload) {
     const mine = ++seq;
     const isWrite = !READS[action];
@@ -1716,8 +1716,122 @@
   }
   function weekNext(sh, i) { for (let j = i + 1; j < WEEK_STEPS.length; j++) if (weekHas(sh, WEEK_STEPS[j])) return WEEK_STEPS[j]; return 'done'; }
   function weekPrev(sh, i) { for (let j = i - 1; j >= 0; j--) if ((sh.seen || {})[WEEK_STEPS[j]] || weekHas(sh, WEEK_STEPS[j])) return WEEK_STEPS[j]; return WEEK_STEPS[Math.max(0, i)]; }
+  /* ---------- 🗓 Poppy's game plan (Dec 5, owner: Set the week v2) ---------- */
+  // "It needs to be its own real prompt… it has all this data available to it… triangulate all this data, and then give
+  // back some real feedback, some things to think about… and then they're just easy buttons." One screen instead of nine
+  // steps: Poppy's read of the week (Claude, api 82, or Poppy's own counts), ideas with one-tap buttons, what we probably
+  // need, meals and lunches, the girls' requests, and the carts. Every tap saves at once; the step-by-step walk is one tap
+  // away. Poppy never checks out.
+  const canGamePlanScreen = () => Number(D().api || 0) >= 81; // the screen works on today's backend…
+  const canGamePlan = () => Number(D().api || 0) >= 82;       // …Poppy's read from Claude needs api 82
+  const GP_FRESH_MS = 30 * 60 * 1000;
+  function gamePlanLoad(force) {
+    if (!canGamePlan() || !amParent()) return;
+    const g = S.gp;
+    if (!force && g && (g.loading || (g.day === D().today && Date.now() - g.t < GP_FRESH_MS))) return;
+    S.gp = { loading: true, day: D().today, t: Date.now(), r: g && g.r, done: (g && g.day === D().today && g.done) || {} };
+    render();
+    api('gamePlan', force ? { fresh: true } : {}).then((j) => { S.gp.loading = false; S.gp.r = j.result || { source: 'none' }; S.gp.t = Date.now(); if (S.sheet && S.sheet.type === 'week') render(); })
+      .catch(() => { S.gp.loading = false; S.gp.r = { source: 'none', why: 'offline' }; render(); });
+  }
+  const gpDone = () => (S.gp && S.gp.done) || (S.gpLocal = S.gpLocal || {});
+  function gpOwnRead() {
+    const days = weekDays();
+    const open = days.filter((d) => !planText(planDay(d).dinner));
+    const lines = [];
+    lines.push(open.length ? '🍽 ' + (7 - open.length) + ' of 7 dinners planned · open ' + open.map((d) => d === D().today ? 'tonight' : dayName(d)).join(', ') : '🍽 Every dinner this week is planned');
+    if (canLunch()) { const L = lunchNeeds(lunchFocus()); if (L.days.length) { const t = L.tot; lines.push('🎒 ' + [t.pack + ' packed', t.buy + ' buying', t.open ? t.open + ' not picked yet' : ''].filter(String).join(' · ')); } }
+    const miss = missingForMeals().groups.reduce((t, g) => t + g.ids.length, 0);
+    if (miss) lines.push('🧾 ' + miss + ' thing' + (miss > 1 ? 's' : '') + ' the meals still need');
+    const carted = D().list.filter((r) => r.status === 'carted').length, needed = D().list.filter((r) => r.status === 'needed').length;
+    lines.push('🛒 ' + needed + ' on the List · ' + carted + ' in online carts');
+    return lines;
+  }
+  function gpNeedRows() {
+    const sets = smartSets(), done = gpDone(), out = [], seen = {};
+    missingForMeals().groups.forEach((g) => g.ids.forEach((id) => (seen[id] = 1))); // shown under Meals already
+    weekMust().forEach((x) => { if (!done['n' + x.id] && !seen[x.id]) { seen[x.id] = 1; out.push({ id: x.id, it: x.it, why: x.ok || x.why }); } });
+    (D().due || []).forEach((d) => {
+      const it = itemById(d.id);
+      if (!it || sets.listed[d.id] || seen[d.id] || done['n' + d.id] || isDelivery(it.store)) return;
+      seen[d.id] = 1;
+      out.push({ id: d.id, it: it, why: 'usually every ' + d.every + ' days · last ' + daysAgo(it.last_bought) });
+    });
+    return out;
+  }
+  function gpIdeaKey(x) { return 'i' + x.kind + (x.item_id || x.date || x.row || x.title); }
+  function gpIdeaRow(x) {
+    const k = gpIdeaKey(x), dn = gpDone()[k];
+    if (dn) return '<div class="gp-done">' + (dn === 'skip' ? (x.kind === 'tip' ? '✓ ' : 'Skipped: ') + esc(x.title)
+      : '✓ ' + ({ add: 'Added', plan: 'Planned', approve: 'Approved' }[x.kind] || '') + ' ' + esc(x.title) + (x.kind === 'add' && x.qty > 1 ? ' ×' + x.qty : '') + (x.kind === 'plan' ? ' for ' + (x.date === D().today ? 'tonight' : dayName(x.date)) : '')) + '</div>';
+    let btn = '';
+    if (x.kind === 'add') btn = '<button class="btn btn-outline btn-sm" data-act="gp-idea" data-k="' + esc(k) + '">Add' + (x.qty > 1 ? ' ' + x.qty : '') + '</button>';
+    if (x.kind === 'plan') btn = '<button class="btn btn-outline btn-sm" data-act="gp-idea" data-k="' + esc(k) + '">Plan it</button>';
+    if (x.kind === 'approve') btn = '<button class="btn btn-outline btn-sm" data-act="gp-idea" data-k="' + esc(k) + '">Approve</button>';
+    const label = x.kind === 'plan' ? (x.date === D().today ? 'Tonight' : dayName(x.date)) + ': ' + x.title : x.title;
+    return '<div class="miss-row gp-idea"><div class="miss-main"><div class="miss-items">' + esc(label) + '</div>' + (x.why ? '<div class="row-meta">' + esc(x.why) + '</div>' : '') + '</div>' +
+      '<div class="miss-btns">' + btn + '<button class="btn btn-plain btn-sm" data-act="gp-skip" data-k="' + esc(k) + '">' + (x.kind === 'tip' ? 'Got it' : 'Skip') + '</button></div></div>';
+  }
+  function viewGamePlan(sh) {
+    const days = weekDays();
+    const g = S.gp || {};
+    const r = g.r || {};
+    const ai = r.source === 'claude';
+    const sec = (title, body, sub) => body ? '<section class="gp-sec"><div class="gp-head"><span>' + title + '</span>' + (sub || '') + '</div>' + body + '</section>' : '';
+    let h = '<div class="is-head"><div><h2>🗓 Poppy’s game plan</h2><div class="is-sub">' + esc(md(days[0]) + '–' + md(days[6])) + ' · one pass, then buy</div></div><button class="x-btn" data-act="week-close" aria-label="Close">✕</button></div><div class="todo-body">';
+    // 1. Poppy's read of the week.
+    const lines = ai && r.read && r.read.length ? r.read : gpOwnRead();
+    h += '<div class="gp-read' + (ai ? ' ai' : '') + '">' + lines.map((l) => '<p>' + esc(l) + '</p>').join('') +
+      (g.loading ? '<p class="gp-wait">Poppy is looking over the week…</p>' : '') +
+      (canGamePlan() && !g.loading && r.why !== 'no_key' ? '<button class="link-btn gp-again" data-act="gp-refresh">' + (ai ? '↻ Look again' : '↻ Ask Poppy') + '</button>' : '') + '</div>';
+    // 2. Ideas (Claude).
+    const ideas = ai ? (r.ideas || []) : [];
+    h += sec('💡 Things to think about', ideas.map(gpIdeaRow).join(''));
+    // 3. Probably need.
+    const need = gpNeedRows();
+    const more = !sh.needAll && need.length > 8;
+    h += sec('🛍 Probably need', need.length ? need.slice(0, more ? 8 : need.length).map((x) => '<div class="miss-row"><div class="miss-main"><div class="miss-items"><button class="link-btn" data-act="open-item" data-id="' + esc(x.id) + '">' + esc(x.it.name) + '</button></div><div class="row-meta">' + esc(x.why) + '</div></div>' +
+      '<div class="miss-btns"><button class="btn btn-outline btn-sm" data-act="gp-add" data-id="' + esc(x.id) + '">Add</button><button class="btn btn-plain btn-sm" data-act="gp-have" data-id="' + esc(x.id) + '">Have it</button><button class="btn btn-plain btn-sm gp-x" data-act="gp-later" data-id="' + esc(x.id) + '" aria-label="Not now">✕</button></div></div>').join('') +
+      (more ? '<button class="link-btn gp-more" data-act="gp-need-all">Show ' + (need.length - 8) + ' more</button>' : '') : '<div class="gp-done">✓ Nothing else looks due</div>', '<span class="sub">by how often we buy</span>');
+    // 4. Meals and lunches.
+    const open = days.filter((d) => !planText(planDay(d).dinner));
+    let ml = '<div class="row"><button class="row-main" data-act="gp-step" data-k="meals"><span class="row-name">' + (open.length ? '🍽 ' + open.length + ' dinner' + (open.length > 1 ? 's' : '') + ' open · ' + esc(open.map((d) => d === D().today ? 'tonight' : dayName(d)).join(', ')) : '🍽 All 7 dinners planned') + '</span><span class="row-meta">Tap to see the week or plan a night</span></button></div>';
+    const missHtml = viewMissing() || '';
+    if (missingForMeals().groups.length) ml += missHtml;
+    if (canLunch()) {
+      const L = lunchNeeds(lunchFocus());
+      if (L.days.length) {
+        const t = L.tot, gap = L.rows.filter((x) => !x.ok).length;
+        ml += '<div class="row"><button class="row-main" data-act="gp-step" data-k="lunches"><span class="row-name">🎒 ' + esc([t.pack + ' packed', t.buy + ' buying', t.open ? t.open + ' not picked' : ''].filter(String).join(' · ')) + '</span><span class="row-meta">' +
+          (t.pack ? (gap ? gap + ' packed-lunch thing' + (gap > 1 ? 's' : '') + ' not covered · tap to add' : 'Packed-lunch food is covered') : 'Tap to see the school week') + '</span></button></div>';
+      }
+    }
+    h += sec('🍽 Meals & lunches', ml);
+    // 5. The girls' requests.
+    const reqs = D().list.filter((x) => x.status === 'requested');
+    h += sec('🙋 The girls asked', reqs.map(requestRow).join(''));
+    // 6. Ready to buy.
+    if (canCarts()) {
+      const rows = weekCartRows();
+      const by = {}, inC = {};
+      rows.forEach((x) => { const c = pickCart(x).store || ''; (by[c] = by[c] || []).push(x); });
+      D().list.filter((x) => x.status === 'carted' && x.cart).forEach((x) => (inC[x.cart] = (inC[x.cart] || 0) + 1));
+      const stores = Array.from(new Set(Object.keys(by).concat(Object.keys(inC))));
+      let b = stores.map((c) => '<div class="row"><span class="row-main static"><span class="row-name">' + esc(c ? storeOf(c).name : 'No store yet') + '</span><span class="row-meta">' +
+        esc([inC[c] ? inC[c] + ' in the cart' : '', by[c] ? by[c].length + ' to put in' : ''].filter(String).join(' · ')) + '</span></span></div>').join('');
+      b += rows.length ? '<div class="sheet-actions"><button class="btn btn-primary btn-block" data-act="week-push">🛒 Review & put ' + rows.length + ' in carts</button></div>'
+        : '<p class="note">' + (stores.length ? 'Everything ready is in a cart.' : 'Nothing to put in a cart yet.') + '</p>';
+      b += '<p class="note">Then check out on the store’s site or app. Poppy never checks out.</p>';
+      h += sec('🛒 Ready to buy', b);
+    }
+    h += '<div class="gp-foot">' + (canSlots() ? '<button class="link-btn" data-act="open-hearth" data-v="this">→ Send the week to Hearth</button> · ' : '') +
+      '<button class="link-btn" data-act="gp-walk">Walk me through it step by step</button></div>';
+    return h + '</div>';
+  }
+
   function viewWeekSheet(sh) {
     const k = sh.k;
+    if (k === 'plan') return viewGamePlan(sh);
     sh.seen = sh.seen || {}; sh.seen[k] = 1; // a step you've been through keeps its number after it empties
     const shown = WEEK_STEPS.filter((x) => x === k || sh.seen[x] || weekHas(sh, x));
     const pos = shown.indexOf(k) + 1;
@@ -1788,10 +1902,12 @@
         '<p class="note">Poppy never checks out. Whoever places the order does that on the store’s site.</p>';
     }
     const last = k === 'done';
+    if (sh.peek) return '<div class="is-head"><div><h2>' + WEEK_TITLES[k] + '</h2><div class="is-sub">🗓 Poppy’s game plan</div></div><button class="x-btn" data-act="week-close" aria-label="Close">✕</button></div>' +
+      '<div class="todo-body">' + body + '</div><div class="sheet-actions week-nav"><button class="btn btn-primary" data-act="gp-home">‹ Back to the game plan</button></div>';
     return '<div class="is-head"><div><h2>' + WEEK_TITLES[k] + '</h2><div class="is-sub">🗓 Set the week · step ' + pos + ' of ' + shown.length + '</div></div><button class="x-btn" data-act="week-close" aria-label="Close">✕</button></div>' +
       '<div class="todo-body">' + body + '</div>' +
-      '<div class="sheet-actions week-nav">' + (pos > 1 ? '<button class="btn btn-plain" data-act="week-back">‹ Back</button>' : '') +
-      (last ? '<button class="btn btn-primary" data-act="week-close">Done</button>' : '<button class="btn btn-primary" data-act="week-next">Next ›</button>') + '</div>';
+      '<div class="sheet-actions week-nav">' + (pos > 1 ? '<button class="btn btn-plain" data-act="week-back">‹ Back</button>' : (sh.gp ? '<button class="btn btn-plain" data-act="gp-home">‹ Game plan</button>' : '')) +
+      (last ? '<button class="btn btn-primary" data-act="' + (sh.gp ? 'gp-home' : 'week-close') + '">Done</button>' : '<button class="btn btn-primary" data-act="week-next">Next ›</button>') + '</div>';
   }
   function viewUseSoon() {
     if (!canUseSoon()) return '';
@@ -5077,7 +5193,42 @@
     'staples': () => { S.sheet = { type: 'staples' }; render(); },
     'musthaves': () => { S.sheet = { type: 'musthaves' }; render(); },
     todo: (el) => { S.sheet = { type: 'todo', k: el.dataset.k }; render(); },
-    'week-open': () => { S.weekResume = null; S.sheet = { type: 'week', k: WEEK_STEPS[0], kept: {} }; S.sheet.k = weekNext(S.sheet, -1); render(); },
+    'week-open': () => {
+      S.weekResume = null;
+      if (canGamePlanScreen()) { S.sheet = { type: 'week', k: 'plan', kept: {}, gp: true }; render(); gamePlanLoad(); return; }
+      S.sheet = { type: 'week', k: WEEK_STEPS[0], kept: {} }; S.sheet.k = weekNext(S.sheet, -1); render();
+    },
+    'gp-refresh': () => gamePlanLoad(true),
+    'gp-home': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = 'plan'; sh.peek = false; render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
+    'gp-step': (el) => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = el.dataset.k; sh.peek = true; render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
+    'gp-walk': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.peek = false; sh.seen = {}; sh.k = weekNext(sh, -1); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
+    'gp-need-all': () => { if (S.sheet) { S.sheet.needAll = true; render(); } },
+    'gp-add': (el) => { const it = itemById(el.dataset.id); if (it && amParent()) addItem(it); },
+    'gp-have': (el) => {
+      const id = el.dataset.id, it = itemById(id);
+      if (!it || !amParent()) return;
+      gpDone()['n' + id] = 'have';
+      act('stockLog', { item_id: id, level: 'plenty' }, () => { (D().stock = D().stock || {})[id] = { level: 'plenty', at: D().today, who: S.me }; }, '🏠 ' + it.name + ': we have it');
+    },
+    'gp-later': (el) => { gpDone()['n' + el.dataset.id] = 'later'; render(); },
+    'gp-skip': (el) => { gpDone()[el.dataset.k] = 'skip'; render(); },
+    'gp-idea': (el) => {
+      const r = (S.gp && S.gp.r) || {};
+      const x = (r.ideas || []).find((y) => gpIdeaKey(y) === el.dataset.k);
+      if (!x || !amParent()) return;
+      gpDone()[el.dataset.k] = 'done';
+      if (x.kind === 'add') { const it = itemById(x.item_id); if (it) addItem(it, x.qty > 1 ? { qty: x.qty } : undefined); }
+      if (x.kind === 'plan' && mealById(x.meal_id)) {
+        // Claude's slot, not the meal's usual one (a breakfast-for-dinner night stays a dinner).
+        const wk = addDays(x.date, -DAYS.indexOf(dayName(x.date))), slot = x.slot || 'dinner';
+        act('planSet', { date: x.date, day: dayName(x.date), week_of: wk, meal_id: x.meal_id, slot: slot, note: '' }, () => {
+          D().plan = D().plan.filter((p) => !(planDate(p) === x.date && slotOf(p) === slot));
+          D().plan.push({ date: x.date, week_of: wk, day: dayName(x.date), meal_id: x.meal_id, slot: slot, planned_by: S.me, planned_at: D().today });
+        }, mealById(x.meal_id).name + ' on ' + (x.date === D().today ? 'tonight' : shortDay(x.date)));
+      }
+      if (x.kind === 'approve') { const row = rowById(x.row); if (row) act('update', { id: row.id, fields: { status: 'needed' } }, () => (row.status = 'needed'), 'Approved ' + row.name + ptsTag('approve')); }
+      render();
+    },
     'week-next': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = weekNext(sh, WEEK_STEPS.indexOf(sh.k)); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
     'week-back': () => { const sh = S.sheet; if (!sh || sh.type !== 'week') return; sh.k = weekPrev(sh, WEEK_STEPS.indexOf(sh.k)); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
     'week-close': () => { S.weekResume = null; S.sheet = null; render(); },
