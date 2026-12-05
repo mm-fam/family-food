@@ -496,7 +496,11 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      confirm sufficient lists (more pack = more groceries)") Items `lunch_for` ("Gianna;Cecilia"): what goes in each
 //      kid's packed lunch. lunchKit {who, item_id, on}: a kid edits only her own lunch, a parent anyone's. The app's
 //      Set the week lunch step multiplies it by the week's packed days.
-const API_VERSION = 81;
+// 82 = (owner, Dec 5: Set the week "needs to be its own real prompt … triangulate all this data … easy buttons") gamePlan
+//      {fresh?} (parents): one context of the coming week (meals, open nights, busy evenings, missing ingredients, due,
+//      must-haves, staples, List and carts, requests, lunches + packed-lunch lists, tosses) → Claude → {read, ideas}
+//      with ids checked. Read-only; Script Property ANTHROPIC_API_KEY, else {source: 'none'}. Cached 30 min per week.
+const API_VERSION = 82;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -640,6 +644,7 @@ function handle(req) {
     productPick: () => withLock(() => productPick(req)),
     mealVote: () => withLock(() => mealVote(req)),
     missionsAsk: () => withLock(() => missionsAsk(req)),
+    gamePlan: () => gamePlan(req),
   };
   const fn = actions[req.action];
   if (!fn) return reply({ ok: false, error: 'unknown_action' });
@@ -655,7 +660,7 @@ function handle(req) {
     const out = fn();
     // Every write returns fresh state so the app never has to guess.
     // Reads that don't change anything skip the full state.
-    const state = req.action === 'state' || req.action === 'ping' ? out : (req.action === 'itemInfo' || req.action === 'pointsLog' || req.action === 'cartJobsOpen' || req.action === 'voiceAdd') ? undefined : getState();
+    const state = req.action === 'state' || req.action === 'ping' ? out : (req.action === 'itemInfo' || req.action === 'pointsLog' || req.action === 'cartJobsOpen' || req.action === 'voiceAdd' || req.action === 'gamePlan') ? undefined : getState();
     return reply({ ok: true, result: req.action === 'state' ? undefined : out, state: state });
   } catch (err) {
     return reply({ ok: false, error: String(err && err.message ? err.message : err) });
@@ -4066,4 +4071,206 @@ function takeAnswer(r, answer, who) {
     return { item: id, less: true };
   }
   return { item: id };
+}
+
+/* ---------------------------------------------------------------- 🗓 Poppy's game plan (api 82) */
+// Set the week v2 (owner, Dec 5: "it needs to be its own real prompt … it has all this data available to it … triangulate
+// all this data, and then give back some real feedback, some things to think about … and then they're just easy
+// buttons"). gamePlan {fresh?} (parents) packs what Poppy knows about the coming week into one context, asks Claude for
+// a short read of the week and a few ideas, and returns them for the app to show with one-tap buttons. Claude only
+// suggests: nothing here writes to the Sheet, and every id it names is checked against the data (an idea about an item,
+// meal or List row that doesn't exist is dropped, never shown). Needs Script Property ANTHROPIC_API_KEY; without it (or if
+// the call fails) the result is {source: 'none', why} and the app shows its own read of the week instead.
+// Settings (optional): plan_model (default PLAN_MODEL), hearth_calendar (name of the family calendar, for busy evenings).
+const PLAN_MODEL = 'claude-sonnet-5-5';
+const PLAN_CACHE_MIN = 30;   // the same week (same List, plan and lunches) isn't asked again within this many minutes
+const PLAN_MAX_IDEAS = 6;
+const PLAN_KINDS = ['add', 'plan', 'approve', 'tip'];
+
+function gamePlan(req) {
+  if (isKid(req.by) || people().map((p) => p.toLowerCase()).indexOf(String(req.by || '').trim().toLowerCase()) < 0) throw new Error('Parents only');
+  READ_CACHE_ = {};
+  try {
+    const st = buildState();
+    const ctx = gamePlanContext(st);
+    const sig = gamePlanSig(ctx);
+    const cache = typeof CacheService !== 'undefined' ? CacheService.getScriptCache() : null;
+    if (cache && !req.fresh) {
+      const hit = cache.get('gameplan');
+      if (hit) { try { const o = JSON.parse(hit); if (o.sig === sig) return Object.assign(o.out, { cached: true }); } catch (e) { /* ask again */ } }
+    }
+    const key = scriptProp('ANTHROPIC_API_KEY');
+    if (!key) return { source: 'none', why: 'no_key' };
+    let raw;
+    try { raw = askClaude(key, settingsMap().plan_model || PLAN_MODEL, gamePlanPrompt(), JSON.stringify(ctx)); }
+    catch (e) { return { source: 'none', why: 'call_failed', error: String(e && e.message || e).slice(0, 200) }; }
+    const out = Object.assign(gamePlanCheck(raw, st), { source: 'claude', at: nowStamp() });
+    if (cache) { try { cache.put('gameplan', JSON.stringify({ sig: sig, out: out }), PLAN_CACHE_MIN * 60); } catch (e) { /* too big to cache */ } }
+    return out;
+  } finally { READ_CACHE_ = null; }
+}
+
+// What Claude gets: names and ids only, no passcode, no store accounts.
+function gamePlanContext(st) {
+  const today = st.today;
+  const itemOf = {}; st.items.forEach((i) => (itemOf[i.id] = i));
+  const mealOf = {}; st.meals.forEach((m) => (mealOf[m.id] = m));
+  const name = (id) => (itemOf[id] && itemOf[id].name) || id;
+  const onList = {}; st.list.concat(st.held || []).forEach((r) => r.item_id && (onList[r.item_id] = true));
+  const week = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(today, n));
+  const dow = (d) => DAY_NAMES[new Date(d + 'T12:00:00').getDay()];
+  const plan = st.plan.filter((p) => week.indexOf(p.date) >= 0).map((p) => ({
+    date: p.date, day: dow(p.date), slot: p.slot || 'dinner',
+    meal: p.meal_id ? { id: p.meal_id, name: (mealOf[p.meal_id] || {}).name || p.meal_id } : undefined,
+    item: p.item_id && !p.meal_id ? { id: p.item_id, name: name(p.item_id) } : undefined,
+    note: p.note || undefined, out: p.out || undefined, cook: p.cook || undefined,
+  }));
+  const openDinners = week.filter((d) => !plan.some((p) => p.date === d && p.slot === 'dinner'));
+  // Ingredients of the week's meals that aren't on the List, recently bought or seen at home lately.
+  const fresh = (id) => { const s = st.stock[id]; return s && /^(plenty|some)$|^\d+$/.test(String(s.level)) && daysBetween(String(s.at).slice(0, 10), today) <= 3; };
+  const missing = {};
+  plan.forEach((p) => {
+    if (!p.meal || /^leftover/i.test(String(p.note || ''))) return;
+    String((mealOf[p.meal.id] || {}).item_ids || '').split(/[;,\s]+/).filter(String).forEach((id) => {
+      if (!itemOf[id] || onList[id] || st.ordered[id] || fresh(id)) return;
+      (missing[id] = missing[id] || { id: id, name: name(id), for: [] }).for.push(p.meal.name + ' (' + p.day + ')');
+    });
+  });
+  const waste = {};
+  (tab(TABS.stock) ? readTab(TABS.stock) : []).forEach((x) => {
+    if (String(x.level) !== 'waste') return;
+    const d = stampOf(x.at).slice(0, 10);
+    if (d && daysBetween(d, today) <= 60) waste[x.item_id] = (waste[x.item_id] || 0) + 1;
+  });
+  const kidsList = kidNames();
+  const kit = {};
+  kidsList.forEach((k) => (kit[k] = st.items.filter((i) => String(i.lunch_for || '').toLowerCase().split(/[;,]/).map((x) => x.trim()).indexOf(k.toLowerCase()) >= 0).map((i) => i.name)));
+  const ms = st.mealStats || {};
+  return {
+    today: today, weekday: dow(today),
+    parents: st.settings.parents, kids: kidsList,
+    stores: { GE: 'Giant Eagle (big weekend order, 45-75 items, kid lunches and everyday)', WF: 'Whole Foods (mid-week, ~15 items, produce and specialty)', TGT: 'Target (monthly, household)', AMZ: 'Amazon', Either: 'either grocery store' },
+    week: plan,
+    open_dinners: openDinners.map((d) => ({ date: d, day: dow(d) })),
+    busy_evenings: busyEvenings(week),
+    meals_library: st.meals.filter((m) => !/^drop/i.test(String(m.status || ''))).map((m) => ({
+      id: m.id, name: m.name, kind: m.kind || 'dinner', made: (ms[m.id] || {}).made || 0, last: (ms[m.id] || {}).last || undefined, score: (ms[m.id] || {}).score || 0 })),
+    missing_for_meals: Object.keys(missing).map((k) => missing[k]),
+    probably_due: (st.due || []).map((d) => ({ id: d.id, name: name(d.id), days_since: d.since, usually_every: d.every, store: (itemOf[d.id] || {}).store })),
+    must_haves: st.items.filter((i) => i.must_have === 'Y' && !onList[i.id] && !st.ordered[i.id]).map((i) => ({ id: i.id, name: i.name, seen: st.stock[i.id] ? st.stock[i.id].level + ' ' + String(st.stock[i.id].at).slice(0, 10) : undefined })),
+    staples_low: (st.staples || []).filter((s) => /low|out/.test(String(s.level)) && !onList[s.id]).map((s) => ({ id: s.id, name: name(s.id), level: s.level, seen: s.last })),
+    use_soon: (st.useSoon || []).map((u) => ({ id: u.item_id, name: u.name, days_left: u.left })),
+    list: st.list.map((r) => ({ row: r.id, id: r.item_id, name: r.name, qty: r.qty || 1, status: r.status, store: r.store, in_cart: r.cart || undefined, asked_by: r.wanted_by || r.added_by, note: r.note || undefined })),
+    kid_requests: st.list.filter((r) => r.status === 'requested').map((r) => ({ row: r.id, id: r.item_id, name: r.name, by: r.wanted_by || r.added_by })),
+    just_ordered: Object.keys(st.ordered || {}).map((id) => ({ id: id, name: name(id), date: st.ordered[id].date, store: st.ordered[id].store })),
+    seen_at_home: Object.keys(st.stock || {}).filter((id) => daysBetween(String(st.stock[id].at).slice(0, 10), today) <= 10).map((id) => ({ id: id, name: name(id), level: st.stock[id].level, on: String(st.stock[id].at).slice(0, 10) })),
+    tossed_60d: Object.keys(waste).filter((id) => waste[id] >= 2).map((id) => ({ id: id, name: name(id), times: waste[id] })),
+    school_lunches: week.filter((d) => st.lunches[d]).map((d) => ({ date: d, day: dow(d), picks: st.lunches[d] })),
+    packed_lunch_lists: kit,
+    eating_notes: st.eatStyle,
+  };
+}
+
+// The family calendar's evening events (3-9 pm) this week, so Claude can spot busy nights. Optional: any failure = [].
+function busyEvenings(week) {
+  try {
+    if (typeof CalendarApp === 'undefined') return [];
+    const nm = String(settingsMap().hearth_calendar || 'Hearth Calendar');
+    const cal = CalendarApp.getCalendarsByName(nm)[0];
+    if (!cal) return [];
+    const out = [];
+    const from = new Date(week[0] + 'T00:00:00'), to = new Date(addDays(week[week.length - 1], 1) + 'T00:00:00');
+    cal.getEvents(from, to).forEach((e) => {
+      if (e.isAllDayEvent()) return;
+      const s = e.getStartTime(), h = Number(Utilities.formatDate(s, scriptTz(), 'H'));
+      if (h < 15 || h > 20) return;
+      out.push({ date: Utilities.formatDate(s, scriptTz(), 'yyyy-MM-dd'), time: Utilities.formatDate(s, scriptTz(), 'h:mm a'), what: String(e.getTitle()).slice(0, 60) });
+    });
+    return out.slice(0, 30);
+  } catch (e) { return []; }
+}
+
+function gamePlanSig(ctx) {
+  const s = JSON.stringify([ctx.today, ctx.week, ctx.list, ctx.school_lunches, ctx.seen_at_home, ctx.just_ordered, ctx.use_soon]);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return String(h);
+}
+
+function gamePlanPrompt() {
+  return [
+    'You are Poppy, the grocery and meal-planning helper for one family. A parent is about to finish this week\'s plan and place grocery orders.',
+    'You get JSON with everything Poppy knows: the next 7 days of meals (week), open dinner nights, busy evenings from the family calendar,',
+    'ingredients the week\'s meals still need, items due by the family\'s usual buying pace, must-haves and staples running low, what\'s on the',
+    'List (and already in an online cart), the kids\' requests, what was just ordered, what was seen at home lately, things tossed often,',
+    'school lunch buy/pack picks and each kid\'s packed-lunch list, and their meal library.',
+    '',
+    'Triangulate it. Answer with JSON only, no prose around it:',
+    '{"read": ["2-4 short lines, the most useful things to know about this week"],',
+    ' "ideas": [{"kind": "add|plan|approve|tip", "title": "short", "why": "one short line with the evidence", ...}]}',
+    'Idea kinds:',
+    '- add: put an item on the List. Fields: item_id (from the data), qty (number, optional). Use for things the data shows they will run out of',
+    '  or need (a meal ingredient, packed-lunch food for N packed days, a usual that is due). Never an item that is already on the List.',
+    '- plan: fill an open night. Fields: date (yyyy-mm-dd, one of open_dinners), meal_id (from meals_library), slot ("dinner").',
+    '  Prefer meals they make often and rate well; on a busy evening prefer something quick. Never repeat a meal already in the week.',
+    '- approve: approve a kid request. Field: row (the List row id from kid_requests).',
+    '- tip: something to think about with no button (a busy stretch, a store timing, something tossed often, lunches not picked yet).',
+    'Rules: at most ' + PLAN_MAX_IDEAS + ' ideas, best first. Only ids that appear in the data; never invent items, brands or meals.',
+    'Prefer what the family already buys. Plain, warm, brief, phone-sized: lines under 90 characters, no emoji at the start, no exclamation marks.',
+    'Use first names. Don\'t restate the whole List; point out what matters. If the week looks well covered, say so.',
+  ].join('\n');
+}
+
+function askClaude(key, model, system, user) {
+  const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    payload: JSON.stringify({ model: model, max_tokens: 1500, system: system, messages: [{ role: 'user', content: user }] }),
+  });
+  const code = res.getResponseCode();
+  const body = JSON.parse(res.getContentText() || '{}');
+  if (code !== 200) throw new Error('Claude ' + code + ': ' + ((body.error && body.error.message) || ''));
+  const text = (body.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('');
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('No JSON in the answer');
+  return JSON.parse(m[0]);
+}
+
+// Keep only ideas the app can act on safely: known ids, an open night, a real request. Text is trimmed.
+function gamePlanCheck(raw, st) {
+  const clip = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n || 140);
+  const itemOf = {}; st.items.forEach((i) => (itemOf[i.id] = i));
+  const mealIds = {}; st.meals.forEach((m) => (mealIds[m.id] = m));
+  const onList = {}; st.list.forEach((r) => r.item_id && (onList[r.item_id] = true));
+  const week = [0, 1, 2, 3, 4, 5, 6].map((n) => addDays(st.today, n));
+  const taken = {}; st.plan.forEach((p) => (taken[p.date + '|' + (p.slot || 'dinner')] = true));
+  const seen = {};
+  const ideas = [];
+  ((raw && raw.ideas) || []).forEach((x) => {
+    if (!x || ideas.length >= PLAN_MAX_IDEAS) return;
+    const kind = String(x.kind || '').toLowerCase();
+    if (PLAN_KINDS.indexOf(kind) < 0) return;
+    const o = { kind: kind, title: clip(x.title, 80), why: clip(x.why, 160) };
+    if (!o.title) return;
+    if (kind === 'add') {
+      const it = itemOf[x.item_id];
+      if (!it || it.status === 'Drop' || onList[it.id]) return;
+      o.item_id = it.id; o.qty = Math.max(1, Math.min(12, parseInt(x.qty, 10) || 1));
+    }
+    if (kind === 'plan') {
+      const slot = SLOTS.indexOf(String(x.slot || 'dinner')) >= 0 ? String(x.slot || 'dinner') : 'dinner';
+      if (!mealIds[x.meal_id] || week.indexOf(String(x.date)) < 0 || taken[x.date + '|' + slot]) return;
+      o.meal_id = x.meal_id; o.date = String(x.date); o.slot = slot;
+    }
+    if (kind === 'approve') {
+      const r = st.list.find((y) => y.id === x.row && y.status === 'requested');
+      if (!r) return;
+      o.row = r.id;
+    }
+    const k = kind + '|' + (o.item_id || o.date || o.row || o.title);
+    if (seen[k]) return;
+    seen[k] = true;
+    ideas.push(o);
+  });
+  return { read: ((raw && raw.read) || []).map((l) => clip(l, 120)).filter(String).slice(0, 4), ideas: ideas };
 }

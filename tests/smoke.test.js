@@ -1091,3 +1091,46 @@ test('⭐ made: meals from ideas and notes, kid picks on the plan, heard lines (
   assert.strictEqual(s.made.Kim.picks[0].meal_id, 'm03');
   assert.strictEqual(s.made.Kim.heard[0].text, '🧀 String cheese went on the List for your snacks.');
 });
+
+test('api 82: gamePlan asks Claude once, keeps only ideas with real ids, and is parents only', () => {
+  const b = loadBackend(tabs(), { FAMILY_PASSCODE: PASS });
+  // No key: the app falls back to its own read.
+  let r = b.call({ action: 'gamePlan', pass: PASS, by: 'Pat' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.source, 'none');
+  assert.strictEqual(r.state, undefined);
+  assert.match(b.call({ action: 'gamePlan', pass: PASS, by: 'Kim' }).error, /Parents only/);
+
+  const b2 = loadBackend(tabs(), { FAMILY_PASSCODE: PASS, ANTHROPIC_API_KEY: 'sk-test' });
+  b2.call({ action: 'add', pass: PASS, by: 'Kim', item_id: 'i003' }); // a kid request
+  const reqRow = rows(b2, 'List').slice(1).find((x) => x[1] === 'i003')[0];
+  const today = b2.isoDate(new Date());
+  let sent = null, calls = 0;
+  b2.UrlFetchApp = { fetch: (url, o) => { calls++; sent = JSON.parse(o.payload); return { getResponseCode: () => 200, getContentText: () => JSON.stringify({ content: [{ type: 'text', text: 'Here: ' + JSON.stringify({
+    read: ['Two dinners open.', 'Milk is due.'],
+    ideas: [
+      { kind: 'add', item_id: 'i002', qty: 2, title: 'Fairlife milk', why: 'every 7 days' },
+      { kind: 'add', item_id: 'i999', title: 'Made up', why: 'x' },
+      { kind: 'plan', date: today, meal_id: 'm01', slot: 'breakfast', title: 'Pancakes', why: 'family favorite' },
+      { kind: 'plan', date: '2030-01-01', meal_id: 'm01', title: 'Too far', why: 'x' },
+      { kind: 'approve', row: reqRow, title: 'Chocolate milk', why: 'asked' },
+      { kind: 'approve', row: 'L99999', title: 'No row', why: 'x' },
+      { kind: 'tip', title: 'Busy Thursday', why: 'game at 6' },
+      { kind: 'checkout', title: 'nope' },
+    ] }) }] }) }; } };
+  r = b2.call({ action: 'gamePlan', pass: PASS, by: 'Pat' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.source, 'claude');
+  assert.deepStrictEqual(r.result.read, ['Two dinners open.', 'Milk is due.']);
+  assert.deepStrictEqual(r.result.ideas.map((x) => x.kind + ':' + (x.item_id || x.meal_id || x.row || x.title)), ['add:i002', 'plan:m01', 'approve:' + reqRow, 'tip:Busy Thursday']);
+  assert.strictEqual(r.result.ideas[0].qty, 2);
+  const ctx = JSON.parse(sent.messages[0].content);
+  for (const k of ['week', 'open_dinners', 'probably_due', 'list', 'kid_requests', 'school_lunches', 'packed_lunch_lists']) assert.ok(k in ctx, 'context.' + k);
+  assert.ok(!/test-pass|sk-test/.test(sent.messages[0].content), 'no secrets in the context');
+  // A failing call degrades instead of erroring.
+  b2.UrlFetchApp = { fetch: () => ({ getResponseCode: () => 529, getContentText: () => '{"error":{"message":"overloaded"}}' }) };
+  r = b2.call({ action: 'gamePlan', pass: PASS, by: 'Pat', fresh: true });
+  assert.strictEqual(r.result.source, 'none');
+  assert.match(r.result.error, /529/);
+  assert.strictEqual(calls, 1);
+});
