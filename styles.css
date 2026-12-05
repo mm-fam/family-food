@@ -1168,3 +1168,12 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .lunch-line-menu { display: block; margin-top: 2px; opacity: .85; }
 /* api 80: no-school days from the school calendar */
 .lunch-off { flex: 1; font-size: 13px; color: var(--muted, #8a8a8a); padding: 7px 4px; }
+/* api 81: packed lunch lists */
+.kit { margin: 10px 0 4px; padding: 10px; border-radius: 12px; background: #FFF7E6; }
+.kit-head { font-size: 13px; font-weight: 700; color: #7A4B00; margin-bottom: 6px; }
+.kit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.kit-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 99px; background: #fff; border: 1px solid #F0D9A8; font-size: 13px; }
+.kit-x { border: 0; background: none; padding: 0 2px; font-size: 12px; color: #7A4B00; }
+.kit-q { width: 100%; }
+.kit-hits { display: flex; flex-direction: column; margin-top: 4px; }
+.kit-hit { text-align: left; border: 0; background: #fff; padding: 8px 10px; border-bottom: 1px solid #F5E6C8; font-size: 14px; }

@@ -169,6 +169,7 @@ The girls choose 🎒 Pack or 🏫 Buy for each school day (no-school days come 
 - **Wednesday card** (morning check, each kid): "School lunches for next week: buy or pack each day, then add what you want packed in Shop by Friday so it makes the Giant Eagle order. Options: Done; Same as this week; Not this week". The app adds a **🎒 Buy or pack each day** button to any card that starts "School lunches for next week". *Same as this week* → copy that kid's choices from this week to next (one Lunches row per day, by = the kid, at = now) if next week is still blank.
 - **Thursday / Friday report line to the owner:** who has chosen next week ("🎒 Lunches next week: Kim 3 pack · 2 buy; Lee not chosen yet"), anyone with days still blank first, and how many packed lunches the Giant Eagle order needs to cover.
 - Never choose for a kid. A parent can, in the app.
+- **Packed-lunch list (api 81):** each girl keeps what goes in her packed lunch (Items `lunch_for`, in the School lunches sheet). If a girl packs with no list, the Wednesday card can add one line: "Add what goes in your packed lunch so Poppy can shop for it." Never fill a list for a girl; a parent can, in the app.
 
 ## 9. Hearth meal plan
 

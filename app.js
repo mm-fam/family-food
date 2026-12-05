@@ -1682,9 +1682,9 @@
   // still around and what's been on the List a while, then the next 7 days of meals, what they need, must-haves and
   // staples, the girls' requests, and the carts. Steps with nothing in them are skipped. Planning happens here;
   // Hearth only receives the week (→ Hearth on the last step). Never checks out: a person always places the order.
-  const WEEK_STEPS = ['usesoon', 'old', 'meals', 'need', 'must', 'requests', 'carts', 'done'];
+  const WEEK_STEPS = ['usesoon', 'old', 'meals', 'need', 'lunches', 'must', 'requests', 'carts', 'done'];
   const WEEK_TITLES = { usesoon: '⏳ What’s still around', old: '📋 Been on the List a while', meals: '🍽 This week’s meals', need: '🧾 What the meals need',
-    must: '🥚 Must-haves & staples', requests: '🙋 The girls’ requests', carts: '🛒 Into the carts', done: '✅ The week is set' };
+    lunches: '🎒 School lunches', must: '🥚 Must-haves & staples', requests: '🙋 The girls’ requests', carts: '🛒 Into the carts', done: '✅ The week is set' };
   const weekBtn = () => amParent() ? '<button class="btn btn-primary btn-block week-btn" data-act="week-open">🗓 Set the week</button>' : '';
   const weekDays = () => { const t = D().today; return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(t, i)); };
   function weekOld(sh) {
@@ -1707,6 +1707,7 @@
     if (k === 'meals') return true;
     if (k === 'need') return missingForMeals().groups.length > 0;
     if (k === 'must') return weekMust().length > 0;
+    if (k === 'lunches') return canLunch() && lunchNeeds(lunchFocus()).days.length > 0;
     if (k === 'requests') return D().list.some((r) => r.status === 'requested');
     if (k === 'carts') return canCarts();
     return true;
@@ -1744,6 +1745,7 @@
         }).join('');
     }
     if (k === 'need') body = lead('Ingredients for the next 7 days of meals that aren’t on the List or in the house. Add puts them on the List; Have says we’ve got them.') + (viewMissing() || '');
+    if (k === 'lunches') body = viewWeekLunches();
     if (k === 'must') {
       const rows = weekMust();
       body = rows.length ? lead('Only what isn’t covered yet. Add it, or say we have plenty.') + rows.map(mustRow).join('') : lead('All covered.');
@@ -1773,6 +1775,10 @@
       const dinners = weekDays().filter((d) => planText(planDay(d).dinner)).length;
       body = '<div class="week-sum">' +
         '<div class="row"><span class="row-main static"><span class="row-name">🍽 ' + dinners + ' of 7 dinners planned</span></span></div>' +
+        (function () { if (!canLunch()) return ''; const L = lunchNeeds(lunchFocus()); if (!L.days.length) return '';
+          const t = L.tot, miss = L.rows.filter((x) => !x.ok).length;
+          return '<div class="row"><span class="row-main static"><span class="row-name">🎒 ' + [t.pack + ' packed', t.buy + ' buying', t.open ? t.open + ' not picked' : ''].filter(String).join(' · ') + '</span>' +
+            (t.pack ? '<span class="row-meta">' + (miss ? miss + ' packed-lunch thing' + (miss > 1 ? 's' : '') + ' not covered yet' : 'Packed-lunch food is covered') + '</span>' : '') + '</span></div>'; })() +
         (Object.keys(inCarts).length ? Object.keys(inCarts).map((c) => '<div class="row"><span class="row-main static"><span class="row-name">🛒 ' + esc(storeOf(c).name) + ' cart · ' + inCarts[c] + '</span><span class="row-meta">Review and check out on the store’s site or app.</span></span></div>').join('')
           : '<div class="row"><span class="row-main static"><span class="row-name">🛒 Nothing in the online carts yet</span></span></div>') +
         (waiting ? '<div class="row"><span class="row-main static"><span class="row-name">📋 ' + waiting + ' more on the List</span><span class="row-meta">Not in a cart: next order, or grab them in store.</span></span></div>' : '') + '</div>' +
@@ -2820,11 +2826,96 @@
           return '<div class="lunch-row' + (past ? ' past' : '') + '"><span class="lunch-day">' + esc(dayName(d) + ' ' + md(d)) + '</span><div class="seg seg-fit">' +
             ['pack', 'buy'].map((x) => '<button type="button" class="' + (v === x ? 'on' : '') + '"' + (mine ? ' data-act="lunch-set" data-who="' + esc(k) + '" data-date="' + d + '" data-v="' + x + '"' : ' disabled') + ' aria-pressed="' + (v === x) + '">' + LUNCH[x][0] + ' ' + LUNCH[x][1] + '</button>').join('') +
             '</div>' + menu + '</div>';
-        }).join('') + '</div>';
+        }).join('') + lunchKitBlock(k) + '</div>';
     });
     h += '<p class="note">' + (c.pack ? 'Packing ' + c.pack + (c.pack === 1 ? ' lunch' : ' lunches') + ': add what goes in them in Shop by Friday so it makes the Giant Eagle order. ' : '') +
       (amParent() ? '→ Hearth puts these on each school day’s Lunch.' : 'A parent can change these.') + '</p>';
     return h;
+  }
+  /* ---------- 🧺 Packed lunches → groceries (api 81; owner Dec 5: "more pack = more groceries") ----------
+     Each kid keeps a short list of what goes in her packed lunch (Items lunch_for). The week's packed days times that
+     list is what the packed lunches need; Set the week checks each one against the List, an order on its way, or
+     what's at home, and sizes the add from the package count (📦 8 ct → 1 box for 6 lunches). */
+  const canKit = () => Number(D().api || 0) >= 81;
+  const inKit = (it, kid) => String((it && it.lunch_for) || '').split(';').some((n) => n.trim().toLowerCase() === String(kid).toLowerCase());
+  const kitOf = (kid) => (D().items || []).filter((i) => i.status !== 'Drop' && inKit(i, kid)).sort((a, b) => String(a.name).localeCompare(b.name));
+  function lunchNeeds(sun) {
+    const kids = D().settings.kids || [];
+    const days = schoolDays(sun).filter((d) => d >= D().today);
+    const per = {};
+    kids.forEach((k) => {
+      per[k] = { pack: 0, buy: 0, off: 0, open: 0 };
+      days.forEach((d) => { const v = dayOff(d, k) ? 'off' : lunchOf(d, k); per[k][v === 'pack' || v === 'buy' || v === 'off' ? v : 'open']++; });
+    });
+    const need = {};
+    if (canKit()) kids.forEach((k) => { if (!per[k].pack) return; kitOf(k).forEach((it) => { const x = need[it.id] = need[it.id] || { it: it, n: 0, who: [] }; x.n += per[k].pack; x.who.push(k + ' ' + per[k].pack); }); });
+    const today = D().today;
+    const rows = Object.keys(need).map((id) => {
+      const x = need[id], it = x.it;
+      const pk = packOf(it.id, it.store === 'Either' ? 'GE' : it.store);
+      const pc = (pk && pk.count) || 0;
+      const want = pc ? Math.ceil(x.n / pc) : 0;
+      const r = D().list.find((l) => l.item_id === it.id && ['requested', 'needed', 'carted'].indexOf(l.status) >= 0);
+      const o = orderedOf(it.id), st = (D().stock || {})[it.id];
+      const at = st ? String(st.at).slice(0, 10) : '', lvl = st ? String(st.level) : '';
+      const fresh = at && addDays(at, 7) >= today;
+      let ok = '', why = '', short = 0;
+      if (r) {
+        const q = Number(r.qty) || 1;
+        if (want && q < want) { short = want; why = (r.status === 'carted' ? '🛒 ' + q + ' in the ' + storeOf(r.cart).name + ' cart' : '📋 ' + q + ' on the List') + ', about ' + want + ' needed'; }
+        else ok = (r.status === 'carted' && r.cart ? '🛒 In the ' + storeOf(r.cart).name + ' cart' : r.status === 'requested' ? '🙋 Asked for' : '✓ On the List') + (q > 1 ? ' ×' + q : '');
+      } else if (o) ok = '🚚 ' + orderedText(o);
+      else if (fresh && /^\d+$/.test(lvl) && Number(lvl) >= x.n) ok = '🏠 ' + lvl + ' at home';
+      else if (fresh && lvl === 'plenty') ok = '🏠 Plenty · ' + shortDay(at).split(' ')[0];
+      else why = st && at ? 'Last look: ' + levelWord(lvl) + ' · ' + shortDay(at).split(' ')[0] : 'Nobody has looked';
+      return { it: it, n: x.n, who: x.who, pk: pk, want: want, add: want || 1, ok: ok, why: why, short: short };
+    }).sort((a, b) => (!!a.ok - !!b.ok) || String(a.it.name).localeCompare(b.it.name));
+    const tot = { pack: 0, buy: 0, off: 0, open: 0 };
+    kids.forEach((k) => Object.keys(tot).forEach((t) => (tot[t] += per[k][t])));
+    return { days: days, per: per, tot: tot, rows: rows, noKit: canKit() ? kids.filter((k) => per[k].pack && !kitOf(k).length) : [] };
+  }
+  function lunchNeedRow(x) {
+    return '<div class="miss-row"><div class="miss-main"><div class="miss-items"><button class="link-btn" data-act="open-item" data-id="' + esc(x.it.id) + '">' + esc(x.it.name) + '</button></div>' +
+      '<div class="row-meta">' + esc(x.n + ' packed lunch' + (x.n > 1 ? 'es' : '') + ' (' + x.who.join(', ') + ')' + (x.pk && x.pk.count ? ' · 📦 ' + x.pk.count + ' ct → ' + x.want + (x.want > 1 ? ' packs' : ' pack') : '')) + '</div>' +
+      '<div class="row-meta">' + esc(x.ok || x.why) + '</div></div>' +
+      (x.ok ? '' : '<div class="miss-btns">' + (x.short ? '<button class="btn btn-outline btn-sm" data-act="lunch-need-add" data-id="' + esc(x.it.id) + '" data-q="' + x.short + '">Make it ' + x.short + '</button>'
+        : '<button class="btn btn-outline btn-sm" data-act="lunch-need-add" data-id="' + esc(x.it.id) + '" data-q="' + x.add + '">Add' + (x.add > 1 ? ' ' + x.add : '') + '</button>') +
+        '<button class="btn btn-plain btn-sm" data-act="must-have" data-id="' + esc(x.it.id) + '">Have plenty</button>' + missionBtn(x.it.id, 'musthave') + '</div>') + '</div>';
+  }
+  // Set the week's lunch step body (and a one-line summary for its last step).
+  function viewWeekLunches() {
+    const sun = lunchFocus();
+    const L = lunchNeeds(sun);
+    if (!L.days.length) return '<p class="note todo-lead">No school days left this week.</p>';
+    const kids = D().settings.kids || [];
+    let h = '<p class="note todo-lead">School lunches ' + esc(md(L.days[0]) + '–' + md(L.days[L.days.length - 1])) + '. Packed lunches come from home, so they need groceries.</p>';
+    h += kids.map((k) => {
+      const c = L.per[k];
+      const bits = [c.pack ? '🎒 ' + c.pack + ' pack' : '', c.buy ? '🏫 ' + c.buy + ' buy' : '', c.off ? '🏠 ' + c.off + ' no school' : '', c.open ? c.open + ' not picked yet' : ''].filter(String);
+      const sc = schoolOf(k);
+      return '<div class="row"><span class="row-main static"><span class="row-name">' + esc(k) + ' · ' + esc(bits.join(' · ') || 'nothing yet') + '</span>' + (sc ? '<span class="row-meta">' + esc(sc.name) + '</span>' : '') + '</span></div>';
+    }).join('');
+    h += '<div class="sheet-actions"><button class="btn btn-outline" data-act="open-lunches" data-v="' + sun + '">🎒 ' + (L.tot.open ? 'Pick buy or pack' : 'Change buy or pack') + '</button></div>';
+    if (L.tot.open) h += '<p class="note">' + L.tot.open + ' school lunch' + (L.tot.open > 1 ? 'es aren’t' : ' isn’t') + ' picked yet; each one could be a packed lunch to shop for.</p>';
+    if (L.tot.pack) {
+      const miss = L.rows.filter((x) => !x.ok).length;
+      h += '<div class="card-head">🧺 FOR ' + L.tot.pack + ' PACKED LUNCH' + (L.tot.pack > 1 ? 'ES' : '') + (L.rows.length ? ' · ' + (miss ? miss + ' to cover' : 'all covered') : '') + '</div>' + L.rows.map(lunchNeedRow).join('');
+    }
+    if (L.noKit.length) h += '<p class="note">' + esc(nameList(L.noKit)) + (L.noKit.length > 1 ? '’s packed lunches aren’t' : '’s packed lunch isn’t') + ' set up yet, so Poppy can’t tell what to buy. <button class="link-btn" data-act="open-lunches" data-v="' + sun + '">Set it up</button></p>';
+    return h;
+  }
+  function lunchKitBlock(k) {
+    if (!canKit()) return '';
+    const mine = canSetLunch(k);
+    const kit = kitOf(k);
+    const q = String((S.kitQ || {})[k] || '');
+    const hits = q.trim() ? searchItems(q, 6).filter((i) => !inKit(i, k)) : [];
+    return '<div class="kit"><div class="kit-head">🧺 In ' + esc(k) + '’s packed lunch</div>' +
+      (kit.length ? '<div class="kit-chips">' + kit.map((i) => '<span class="kit-chip">' + esc(i.name) + (mine ? '<button type="button" class="kit-x" data-act="kit-off" data-who="' + esc(k) + '" data-id="' + esc(i.id) + '" aria-label="Take ' + esc(i.name) + ' out">✕</button>' : '') + '</span>').join('') + '</div>'
+        : '<p class="note">' + (mine ? 'Nothing yet. Add what usually goes in it, so Poppy can shop for packed days.' : 'Not set up yet.') + '</p>') +
+      (mine ? '<label class="sr" for="kit-q-' + esc(k) + '">Add to ' + esc(k) + '’s packed lunch</label><input id="kit-q-' + esc(k) + '" class="field kit-q" type="search" data-input="kit-q" data-who="' + esc(k) + '" placeholder="+ Add to the packed lunch…" value="' + esc(q) + '" autocomplete="off">' +
+        (hits.length ? '<div class="kit-hits">' + hits.map((i) => '<button type="button" class="kit-hit" data-act="kit-on" data-who="' + esc(k) + '" data-id="' + esc(i.id) + '">+ ' + esc(i.name) + '</button>').join('') + '</div>' : q.trim() ? '<p class="note">Nothing we buy matches. Add it in Shop first.</p>' : '') : '') +
+      '</div>';
   }
   // Text for Hearth Helper: one block per day, Breakfast / Lunch / Snack / Dinner. Since Nov 7 (owner: "Hearth can
   // take notes and who's assigned") each meal can carry a Cooking: line (Plan cook → Hearth's assignee) and a
@@ -4649,6 +4740,26 @@
     'points-tab': (el) => { const sh = S.sheet; if (!sh || sh.type !== 'points') return; sh.tab = el.dataset.tab; if (sh.tab === 'history' && !sh.log) loadPointsLog(); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
     'points-who': (el) => { if (S.sheet && S.sheet.type === 'points') { S.sheet.who = el.dataset.v; render(); } },
     'points-reload': () => { loadPointsLog(); render(); },
+    'lunch-need-add': (el) => {
+      const it = itemById(el.dataset.id), q = Number(el.dataset.q) || 1;
+      if (!it || isKid(S.me)) return;
+      const r = D().list.find((l) => l.item_id === it.id && ['requested', 'needed', 'carted'].indexOf(l.status) >= 0);
+      act('add', { item_id: it.id, qty: q, min_qty: q, note: '🎒 Packed lunches' }, () => {
+        if (r) r.qty = Math.max(Number(r.qty) || 1, q);
+        else D().list.push({ id: tmpId(), item_id: it.id, name: it.name, store: it.store || 'Either', qty: q, note: '🎒 Packed lunches', added_by: S.me, wanted_by: S.me, status: 'needed', added_at: nowIso() });
+      }, (r ? it.name + ': ' + q + ' on the List' : 'Added ' + (q > 1 ? q + ' × ' : '') + it.name) + ' for packed lunches');
+    },
+    'kit-on': (el) => {
+      const it = itemById(el.dataset.id), who = el.dataset.who;
+      if (!it) return;
+      (S.kitQ = S.kitQ || {})[who] = '';
+      act('lunchKit', { who: who, item_id: it.id, on: true }, () => { it.lunch_for = String(it.lunch_for || '').split(';').filter(String).concat([who]).join(';'); }, '🧺 ' + it.name + ' goes in ' + who + '’s packed lunch');
+    },
+    'kit-off': (el) => {
+      const it = itemById(el.dataset.id), who = el.dataset.who;
+      if (!it) return;
+      act('lunchKit', { who: who, item_id: it.id, on: false }, () => { it.lunch_for = String(it.lunch_for || '').split(';').filter((n) => n && n.toLowerCase() !== who.toLowerCase()).join(';'); }, it.name + ' is out of ' + who + '’s packed lunch');
+    },
     'open-lunches': (el) => { S.sheet = { type: 'lunches', week: (el && el.dataset.v) || lunchFocus() }; render(); },
     'lunch-week': (el) => { if (S.sheet) { S.sheet.week = el.dataset.v; render(); } },
     'lunch-set': (el) => {
@@ -5196,6 +5307,7 @@
     if (kind === 'staples-q') { S.staplesQuery = el.value; render(); }
     if (kind === 'meal-q') { S.mealQuery = el.value; render(); return; }
     if (kind === 'cart-q') { S.cartQuery = el.value; render(); return; }
+    if (kind === 'kit-q') { (S.kitQ = S.kitQ || {})[el.dataset.who] = el.value; render(); return; }
     if (kind === 'list-q') { S.listQuery = el.value; render(); return; }
     if (kind === 'ask-draft') { S.askDraft = el.value; if (el.tagName === 'TEXTAREA') { el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 160) + 'px'; } }
     if (kind === 'd' && S.sheet && S.sheet.d) S.sheet.d[el.dataset.field] = el.value;

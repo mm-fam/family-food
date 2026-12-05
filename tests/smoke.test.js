@@ -273,6 +273,20 @@ test('school calendar: a no-school row marks the day off even if a menu row come
   assert.strictEqual(s.schoolMenu[d(5)].MS.off, false, 'early dismissal is still a school day');
 });
 
+test('packed lunch kit: kids edit their own, parents anyone\'s (api 81)', () => {
+  const b = fresh();
+  const item = b.call({ action: 'state', pass: PASS, by: 'Pat' }).state.items[0];
+  let r = b.call({ action: 'lunchKit', pass: PASS, by: 'Kim', who: 'Kim', item_id: item.id, on: true });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.state.items.find((i) => i.id === item.id).lunch_for, 'Kim');
+  assert.ok(!b.call({ action: 'lunchKit', pass: PASS, by: 'Kim', who: 'Lee', item_id: item.id, on: true }).ok, 'not her sister\'s');
+  r = b.call({ action: 'lunchKit', pass: PASS, by: 'Pat', who: 'Lee', item_id: item.id, on: true });
+  assert.strictEqual(r.state.items.find((i) => i.id === item.id).lunch_for, 'Kim;Lee');
+  r = b.call({ action: 'lunchKit', pass: PASS, by: 'Kim', who: 'Kim', item_id: item.id, on: false });
+  assert.strictEqual(r.state.items.find((i) => i.id === item.id).lunch_for, 'Lee');
+  assert.ok(!b.call({ action: 'lunchKit', pass: PASS, by: 'Pat', who: 'Pat', item_id: item.id, on: true }).ok, 'kids only');
+});
+
 test('store options: option rows never become what we buy; which cards and picks (api 51)', () => {
   const t = require('./fixture').tabs();
   t.Items.push(require('./fixture').H.Items.map((h) => ({ id: 'i007', name: 'To-go coffee cups', store: 'TGT', group: 'Paper & cleaning', status: 'Sometimes', notes: 'Added in app by Pat' })[h] || ''));

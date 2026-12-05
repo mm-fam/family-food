@@ -492,7 +492,11 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      Settings lunch_schools + school_menus. The app shows the day's entrée under each kid's buy / pack row.
 // 80 = (owner, Dec 5) the No school button is gone: state.schoolMenu[date][CODE].off is true when any School Menu row
 //      for that date + school says no school (the year's school calendar is loaded as rows, source "school calendar").
-const API_VERSION = 80;
+// 81 = (owner, Dec 5: "build logic into Set the week to account for the buy/pack info … the number of each, then help
+//      confirm sufficient lists (more pack = more groceries)") Items `lunch_for` ("Gianna;Cecilia"): what goes in each
+//      kid's packed lunch. lunchKit {who, item_id, on}: a kid edits only her own lunch, a parent anyone's. The app's
+//      Set the week lunch step multiplies it by the week's packed days.
+const API_VERSION = 81;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -620,6 +624,7 @@ function handle(req) {
     requestOrder: () => withLock(() => requestOrder(req)),
     cartJob: () => withLock(() => addCartJob(Object.assign({}, req, { _system: false }))),
     lunchSet: () => withLock(() => setLunches(req)),
+    lunchKit: () => withLock(() => setLunchKit(req)),
     cartJobCancel: () => withLock(() => cancelCartJob(req)),
     cartJobsOpen: () => openCartJobs(req),
     cartPush: () => withLock(() => cartPush(req)),
@@ -3583,6 +3588,22 @@ function schoolMenuState(today) {
     out[d][code] = { entree: String(r.entree || ''), sides: String(r.sides || ''), note: String(r.note || '') || (prev && prev.off ? prev.note : ''), off: off };
   });
   return out;
+}
+
+// api 81: add or remove an item from a kid's packed lunch (Items lunch_for, names separated by ";").
+function setLunchKit(req) {
+  const kids = kidNames();
+  const who = kids.find((k) => k.toLowerCase() === String(req.who || '').trim().toLowerCase());
+  if (!who) throw new Error('Packed lunches are for ' + (kids.join(' and ') || 'the kids'));
+  if (isKid(req.by) && String(req.by).trim().toLowerCase() !== who.toLowerCase()) throw new Error('You can only change your own lunch');
+  ensureColumn(TABS.items, 'lunch_for');
+  const item = readTab(TABS.items).find((it) => it.id === req.item_id);
+  if (!item) throw new Error('Item not found');
+  const names = String(item.lunch_for || '').split(';').map((x) => x.trim()).filter(String).filter((x) => x.toLowerCase() !== who.toLowerCase());
+  if (req.on !== false && req.on !== 'false' && req.on !== 0) names.push(who);
+  const v = kids.filter((k) => names.some((n) => n.toLowerCase() === k.toLowerCase())).join(';');
+  setFields(TABS.items, item._row, { lunch_for: v });
+  return { item_id: item.id, lunch_for: v };
 }
 
 function setLunches(req) {
