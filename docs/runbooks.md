@@ -312,6 +312,8 @@ Setup (once): install Claude Code on the PC and sign in with the family's Claude
 **Rules:** never check out, enter payment or change account settings; never sign in; never touch a cart that holds an order the family is in the middle of placing (ask in the push instead). Reports go only to the owner by push; the family sees the status in the app.
 
 
+14. **School menus** (api 79, owner Dec 5: the school's lunch as a reference while the girls pick buy or pack, "something we can automate"). The cart runner reads each school's own menu site once a week and writes the **School Menu** tab (runner step 5c: date | school | entree | sides | note | source | at; newest row per date + school wins). Which schools and links: Settings `school_menus` ("CODE|School name|menu link; …"); which kid goes where: Settings `lunch_schools` ("Kid=CODE; …"). Names and links live only in Settings, never in this repo. The app shows the entrée under each kid's buy / pack row and in the day sheet's lunch line. The morning check's Thursday / Friday lunch line can mention a school day marked No school.
+
 ## Siri Shortcut: "Add to Poppy" (api 41)
 One shortcut per phone, in the Shortcuts app. Siri asks "What do we need?" and reads back what was added.
 1. Shortcuts → **+** → name it **Add to Poppy**.

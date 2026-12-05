@@ -26,6 +26,7 @@ const TABS = {
   jobs: 'Cart Jobs',
   points: 'Points',
   lunches: 'Lunches',
+  schoolMenu: 'School Menu',
 };
 
 // School lunches, buy or pack (api 78; a parent's 💡, Dec 5: "pull whether the girls buy or pack for lunch", then the
@@ -36,6 +37,11 @@ const LUNCH_HEAD = ['date', 'who', 'choice', 'by', 'at'];
 const LUNCH_CHOICES = ['pack', 'buy', 'off', ''];
 const LUNCH_DAYS_BACK = 7;
 const LUNCH_DAYS_AHEAD = 21;
+// School Menu (api 79; the owner: "we need a way to get the school lunch option as a reference point as the girls select
+// buy or pack … something we can automate"): what each school serves, written by the cart runner on the owner's computer
+// from each school's own menu site (Settings school_menus), read-only for the app. Which kid goes where: Settings
+// lunch_schools ("Kid=CODE; Kid2=CODE2"). School names and menu links live only in Settings (this repo is public).
+const SCHOOL_MENU_HEAD = ['date', 'school', 'entree', 'sides', 'note', 'source', 'at'];
 
 // Points (api 16): points earned outside the Inbox (adding to the List, asking for a meal, handling a kid's
 // request). Append-only ledger, created on first use. Inbox points stay on their Review rows.
@@ -476,7 +482,11 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      in a new Lunches tab (newest row wins; '' clears). Kids set only their own; parents anyone's. state.lunches =
 //      {date: {kid: choice}} for the last 7 and next 21 days. The app's 🎒 School lunches sheet sets it; → Hearth
 //      carries it on the Lunch row.
-const API_VERSION = 78;
+// 79 = (owner, Dec 5: the school's lunch beside buy / pack, pulled automatically) state.schoolMenu = {date: {CODE: {entree,
+//      sides, note}}} for yesterday through 21 days ahead from a new School Menu tab (written by the cart runner from
+//      Settings school_menus, newest row per date + school wins), and state.lunchSchools = {kid: {code, name}} from
+//      Settings lunch_schools + school_menus. The app shows the day's entrée under each kid's buy / pack row.
+const API_VERSION = 79;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -913,6 +923,8 @@ function buildState() {
     products: productsMap(),
     cartJobs: recentCartJobs(today),
     lunches: lunchesState(today),
+    schoolMenu: schoolMenuState(today),           // api 79
+    lunchSchools: lunchSchools(settings),         // api 79
     points: pointsSummary(today),
     settings: {
       parents: String(settings.parents || '').split(',').map((s) => s.trim()).filter(String),
@@ -3520,6 +3532,46 @@ function lunchesState(today) {
   Object.keys(out).forEach((d) => {
     Object.keys(out[d]).forEach((k) => { if (!out[d][k]) delete out[d][k]; });
     if (!Object.keys(out[d]).length) delete out[d];
+  });
+  return out;
+}
+
+// Settings school_menus: "CODE|School name|menu link; CODE2|…" → {CODE: {name, url}}.
+function schoolMenus(settings) {
+  const out = {};
+  String((settings || {}).school_menus || '').split(';').forEach((part) => {
+    const bits = part.split('|').map((x) => x.trim());
+    if (bits[0]) out[bits[0].toUpperCase()] = { name: bits[1] || bits[0], url: bits[2] || '' };
+  });
+  return out;
+}
+
+// Settings lunch_schools: "Kid=CODE; Kid2=CODE2" → {Kid: {code, name}} for kids only.
+function lunchSchools(settings) {
+  const kids = String((settings || {}).kids || '').split(',').map((x) => x.trim()).filter(String);
+  const menus = schoolMenus(settings);
+  const out = {};
+  String((settings || {}).lunch_schools || '').split(/[;,]/).forEach((part) => {
+    const m = part.split('=').map((x) => x.trim());
+    const kid = kids.find((k) => k.toLowerCase() === String(m[0] || '').toLowerCase());
+    const code = String(m[1] || '').toUpperCase();
+    if (kid && code) out[kid] = { code: code, name: (menus[code] || {}).name || code };
+  });
+  return out;
+}
+
+// {date: {CODE: {entree, sides, note}}} from the School Menu tab, yesterday through LUNCH_DAYS_AHEAD; newest row wins.
+function schoolMenuState(today) {
+  if (!tab(TABS.schoolMenu)) return {};
+  const out = {};
+  readTab(TABS.schoolMenu).forEach((r) => {
+    const d = String(r.date || '').replace(/^'/, '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const gap = daysBetween(today, d);
+    if (gap < -1 || gap > LUNCH_DAYS_AHEAD) return;
+    const code = String(r.school || '').trim().toUpperCase();
+    if (!code) return;
+    (out[d] = out[d] || {})[code] = { entree: String(r.entree || ''), sides: String(r.sides || ''), note: String(r.note || '') };
   });
   return out;
 }

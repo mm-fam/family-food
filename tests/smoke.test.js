@@ -241,6 +241,23 @@ test('school lunches: kids choose their own buy / pack, parents anyone\'s, newes
   assert.ok(!r.state.lunches[d(3)], 'blank clears the day');
 });
 
+test('school menu: the runner-written menu and which kid goes where reach the app (api 79)', () => {
+  const t = require('./fixture').tabs();
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  t.Settings.push(['school_menus', 'MS|Test Middle|https://example.test/ms; LS|Test Lower|https://example.test/ls'], ['lunch_schools', 'Kim=MS; Lee=LS; Pat=MS']);
+  t['School Menu'] = [['date', 'school', 'entree', 'sides', 'note', 'source', 'at'],
+    [d(2), 'MS', 'Pizza', 'Corn', '', 'menu site', '2026-12-05T16:00:00'],
+    [d(2), 'MS', 'Chicken & Waffles', '', '', 'menu site', '2026-12-05T17:00:00'],
+    [d(3), 'ls', 'Mac & Cheese', '', '', 'menu site', '2026-12-05T16:00:00'],
+    [d(60), 'MS', 'Too far', '', '', '', '']];
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  const s = b.call({ action: 'state', pass: PASS, by: 'Pat' }).state;
+  assert.strictEqual(s.schoolMenu[d(2)].MS.entree, 'Chicken & Waffles', 'newest row wins');
+  assert.strictEqual(s.schoolMenu[d(3)].LS.entree, 'Mac & Cheese');
+  assert.ok(!s.schoolMenu[d(60)], 'only the next three weeks');
+  assert.deepStrictEqual(s.lunchSchools, { Kim: { code: 'MS', name: 'Test Middle' }, Lee: { code: 'LS', name: 'Test Lower' } }, 'kids only');
+});
+
 test('store options: option rows never become what we buy; which cards and picks (api 51)', () => {
   const t = require('./fixture').tabs();
   t.Items.push(require('./fixture').H.Items.map((h) => ({ id: 'i007', name: 'To-go coffee cups', store: 'TGT', group: 'Paper & cleaning', status: 'Sometimes', notes: 'Added in app by Pat' })[h] || ''));

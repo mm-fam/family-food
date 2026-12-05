@@ -2755,6 +2755,9 @@
   const canLunch = () => Number(D().api || 0) >= 78 && (D().settings.kids || []).length > 0;
   const LUNCH = { pack: ['🎒', 'Pack', 'packs'], buy: ['🏫', 'Buy', 'buys'], off: ['🏠', 'No school', 'no school'] };
   const lunchOf = (date, kid) => ((D().lunches || {})[date] || {})[kid] || '';
+  // api 79: what the kid's school serves that day (School Menu tab, filled by the cart runner from the school's site).
+  const schoolOf = (kid) => (D().lunchSchools || {})[kid] || null;
+  const schoolLunch = (date, kid) => { const sc = schoolOf(kid); return sc ? (((D().schoolMenu || {})[date] || {})[sc.code] || null) : null; };
   const sundayOf = (iso) => addDays(iso, -new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay());
   const schoolDays = (sun) => [1, 2, 3, 4, 5].map((n) => addDays(sun, n));
   const isSchoolDay = (iso) => { const g = new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay(); return g >= 1 && g <= 5; };
@@ -2777,7 +2780,9 @@
   function lunchSlotLine(day) {
     if (!canLunch() || !isSchoolDay(day)) return '';
     const t = lunchDayText(day);
-    return '<button type="button" class="lunch-line" data-act="open-lunches" data-v="' + sundayOf(day) + '">' + esc(t || '🎒 School lunch: buy or pack?') + ' ›</button>';
+    const menus = D().settings.kids.map((k) => { const sm = schoolLunch(day, k); return sm && sm.entree ? k + ': ' + sm.entree : ''; }).filter(String);
+    return '<button type="button" class="lunch-line" data-act="open-lunches" data-v="' + sundayOf(day) + '">' + esc(t || '🎒 School lunch: buy or pack?') + ' ›' +
+      (menus.length ? '<small class="lunch-line-menu">🍽 ' + esc(menus.join(' · ')) + '</small>' : '') + '</button>';
   }
   function lunchCard() {
     if (!canLunch()) return '';
@@ -2802,13 +2807,16 @@
       const mine = canSetLunch(k);
       const prev = schoolDays(addDays(sun, -7)).map((d) => lunchOf(d, k));
       const copy = mine && prev.some(String) && days.some((d, i) => lunchOf(d, k) !== prev[i]);
-      h += '<div class="lunch-kid"><div class="card-head"><span>' + esc(k.toUpperCase()) + '</span>' + (copy ? '<button type="button" class="link-btn" data-act="lunch-copy" data-who="' + esc(k) + '">Same as last week</button>' : '') + '</div>' +
+      const sc = schoolOf(k);
+      h += '<div class="lunch-kid"><div class="card-head"><span>' + esc(k.toUpperCase()) + (sc ? ' <small class="lunch-school">· ' + esc(sc.name) + '</small>' : '') + '</span>' + (copy ? '<button type="button" class="link-btn" data-act="lunch-copy" data-who="' + esc(k) + '">Same as last week</button>' : '') + '</div>' +
         days.map((d) => {
           const v = lunchOf(d, k);
           const past = d < D().today;
+          const sm = schoolLunch(d, k);
+          const menu = sm && (sm.entree || sm.note) ? '<div class="lunch-menu">🍽 ' + esc(sm.entree || sm.note) + (sm.entree && sm.note ? ' · ' + esc(sm.note) : '') + '</div>' : '';
           return '<div class="lunch-row' + (past ? ' past' : '') + '"><span class="lunch-day">' + esc(dayName(d) + ' ' + md(d)) + '</span><div class="seg seg-fit">' +
             ['pack', 'buy', 'off'].map((x) => '<button type="button" class="' + (v === x ? 'on' : '') + '"' + (mine ? ' data-act="lunch-set" data-who="' + esc(k) + '" data-date="' + d + '" data-v="' + x + '"' : ' disabled') + ' aria-pressed="' + (v === x) + '">' + LUNCH[x][0] + ' ' + LUNCH[x][1] + '</button>').join('') +
-            '</div></div>';
+            '</div>' + menu + '</div>';
         }).join('') + '</div>';
     });
     h += '<p class="note">' + (c.pack ? 'Packing ' + c.pack + (c.pack === 1 ? ' lunch' : ' lunches') + ': add what goes in them in Shop by Friday so it makes the Giant Eagle order. ' : '') +
