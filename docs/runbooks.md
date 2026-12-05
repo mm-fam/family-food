@@ -240,6 +240,7 @@ Rules: one Review row per person (one row = one answer); next free `rNNN`; `crea
 3. Sync the List:
    - A matched item with an active List row (`needed`) → `carted`, `cart` = store, `cart_at` = now (qty from the cart if it differs; note it).
    - A cart line with no List row → add one: status `carted`, `cart` = store, added_by `Cart`, note "Added on the store site".
+   - **Lines a parent put in by hand are the plan** (Dec 5): a line whose item was bought or taken off earlier is a new pick, not a leftover, unless that row was in this same cart and no order from this store came in between. Only a true leftover is queued to come out.
    - Except: a cart line whose item has a List row with `cart_want` = `out` (or moving away) is waiting to come out; leave it for the build job, don't add a row.
    - And: a List row with `cart_want` = this same store is a qty change waiting for the build (api 34); keep the row's qty, don't copy the cart's.
    - **The store cart is the gold source (Nov 7).** A List row `carted` for that store (no `cart_want` waiting) whose item is no longer in the cart was taken out on the store site by a parent on purpose → `skipped`, clear `cart` / `cart_at`, note "taken out of the <store> cart on the store site (<date>)". Never back to `needed`: the next build would put it right back. Shop then shows it as "Taken off the List", so it's one tap to add again.

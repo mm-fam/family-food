@@ -2653,6 +2653,17 @@
       html += cheaperNote(code);
       html += '<div class="job-btns">' + (ready.length ? '<button class="btn btn-primary" data-act="push-store" data-store="' + code + '">Put ' + ready.length + ' from the List in…</button>' : '') +
         '</div>';
+      // Per-store buttons back (owner, Dec 5: "we do need that… how much troubleshooting there would be"). Try again =
+      // a build for just this store's waiting / couldn't-add lines (never a full fill from the List). Re-read = a check:
+      // the store cart is the gold source, so lines added on the store's own site come back to Poppy.
+      if (amParent()) {
+        const retry = r.failed.length + r.going.length + r.leaving.length;
+        const busyBuild = openJobs(code).some((j) => j.kind === 'build');
+        html += '<div class="job-btns">' +
+          (retry && !busyBuild ? '<button class="btn btn-outline" data-act="cart-retry" data-store="' + code + '">↻ Try again (' + retry + ')</button>' : '') +
+          '<button class="btn btn-outline" data-act="cart-job" data-kind="check" data-store="' + code + '"' + (busyCheck || busyBuild ? ' disabled' : '') + '>' + (busyCheck ? 'Re-reading…' : '↻ Re-read the cart') + '</button></div>' +
+          '<p class="note">Re-read brings in what’s really in the ' + esc(st.name) + ' cart, including things added on the store’s site.</p>';
+      }
     }
     html += '</section>';
     html += viewArrived(code);
@@ -5115,6 +5126,11 @@
       }));
       pushRows(pairs, (pairs.length ? '⏳ Going in: ' + pushSummary(pairs) : '') + (later.length ? (pairs.length ? ' · ' : '') + later.length + ' to Later' : ''));
       if (!pairs.length) { showToast(later.length + ' moved to Later'); render(); }
+    },
+    'cart-retry': (el) => {
+      const code = el.dataset.store; const r = cartRows(code);
+      if (r.failed.length) { pushRows(r.failed.map((x) => ({ r: x, store: code })), '⏳ Trying ' + r.failed.length + ' again in the ' + storeOf(code).name + ' cart'); return; }
+      act('cartJob', { store: code, kind: 'build' }, () => queueLocal(code), '⏳ Trying the ' + storeOf(code).name + ' cart again');
     },
     'job-cancel': (el) => {
       act('cartJobCancel', { id: el.dataset.id }, () => {
