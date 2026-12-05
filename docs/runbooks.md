@@ -164,6 +164,12 @@ The `CLASPRC_JSON` login can manage the owner's Apps Script projects: keep it on
 
 **Report:** "Meal ideas: N added (names), N waiting for a parent."
 
+## 8b. School lunches, buy or pack (api 78)
+The girls choose 🎒 Pack / 🏫 Buy / 🏠 No school for each school day in the app (Meals → 🎒 School lunches); it's saved in the **Lunches** tab and → Hearth carries it. Packed lunches come from the weekend Giant Eagle order, so the deadline is the same Friday one.
+- **Wednesday card** (morning check, each kid): "School lunches for next week: buy or pack each day, then add what you want packed in Shop by Friday so it makes the Giant Eagle order. Options: Done; Same as this week; Not this week". The app adds a **🎒 Buy or pack each day** button to any card that starts "School lunches for next week". *Same as this week* → copy that kid's choices from this week to next (one Lunches row per day, by = the kid, at = now) if next week is still blank.
+- **Thursday / Friday report line to the owner:** who has chosen next week ("🎒 Lunches next week: Kim 3 pack · 2 buy; Lee not chosen yet"), anyone with days still blank first, and how many packed lunches the Giant Eagle order needs to cover.
+- Never choose for a kid. A parent can, in the app.
+
 ## 9. Hearth meal plan
 
 Design and the full steps: `docs/hearth.md`.

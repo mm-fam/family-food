@@ -2694,12 +2694,12 @@
             '<div class="slot-pick' + (t ? ' set' : can ? ' sugg' : '') + (t && can ? ' swap' : '') + '"><span>' + esc(t || (can ? '💭 Suggest ' + x[1].toLowerCase() + '…' : '—')) +
             (t && can ? '<small class="slot-alt">💭 Suggest something else</small>' : '') + '</span>' +
             (can ? '<label class="sr" for="sugg-' + x[0] + '">' + (t ? 'Suggest something else for ' : 'Suggest ') + x[1].toLowerCase() + '</label><select id="sugg-' + x[0] + '" data-input="slot-suggest" data-day="' + sh.day + '" data-slot="' + x[0] + '">' +
-              mealOptions(meals, x[0], '') + '</select>' : '') + '</div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb;
+              mealOptions(meals, x[0], '') + '</select>' : '') + '</div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb + (x[0] === 'lunch' ? lunchSlotLine(sh.day) : '');
         }
         return '<div class="slot-row"><div class="slot-label">' + x[1] + '</div>' +
           '<div class="slot-pick' + (t ? ' set' : '') + '"><span>' + esc(t || '+ Pick ' + x[1].toLowerCase()) + '</span>' +
           '<label class="sr" for="slot-' + x[0] + '">' + x[1] + '</label><select id="slot-' + x[0] + '" data-input="slot-plan" data-day="' + sh.day + '" data-slot="' + x[0] + '">' +
-          slotOptions(meals, x[0], p) + '</select></div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb +
+          slotOptions(meals, x[0], p) + '</select></div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb + (x[0] === 'lunch' ? lunchSlotLine(sh.day) : '') +
           (sh.find === x[0] ? slotFind(sh, x[0]) : '') + (sh.out && sh.out.slot === x[0] ? slotOut(sh, x[0]) : '');
       }).join('') +
       '<p class="note">' + (readOnly ? (canSuggest() ? (canSwap() ? 'Tap any ' : 'Tap an empty ') + nameList(kidSlots().map((k) => slotLabel(k).toLowerCase())).replace(' & ', ' or ') + ' spot to suggest a meal' + (canSwap() ? ', or something else for one that’s planned' : '') + '. A parent decides.' : 'Want something? Tap a meal in Our meals and Ask for it. A parent picks the day.') : 'Picking a meal replaces what was there. Leftovers come over from Hearth as they are.' + (canOut() ? ' Not cooking? Pick 🥡 Pick-up or 🍴 Eat out at the bottom of the list.' : '')) + '</p>';
@@ -2748,6 +2748,73 @@
     });
   }
 
+  /* ---------- 🎒 School lunches: buy or pack (api 78) ----------
+     A parent's 💡 (Dec 5) and the owner: the buy / pack decision happens in Poppy, and → Hearth carries it. Each kid
+     picks Pack / Buy / No school for each school day (Mon–Fri); a parent can change anyone's. Lunches tab via
+     lunchSet; state.lunches = {date: {kid: choice}}. */
+  const canLunch = () => Number(D().api || 0) >= 78 && (D().settings.kids || []).length > 0;
+  const LUNCH = { pack: ['🎒', 'Pack', 'packs'], buy: ['🏫', 'Buy', 'buys'], off: ['🏠', 'No school', 'no school'] };
+  const lunchOf = (date, kid) => ((D().lunches || {})[date] || {})[kid] || '';
+  const sundayOf = (iso) => addDays(iso, -new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay());
+  const schoolDays = (sun) => [1, 2, 3, 4, 5].map((n) => addDays(sun, n));
+  const isSchoolDay = (iso) => { const g = new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay(); return g >= 1 && g <= 5; };
+  // The week that matters now: this week through Thursday, then next week (lunch picks are due Friday).
+  const lunchFocus = () => { const g = new Date(D().today + 'T12:00:00').getDay(); const sun = sundayOf(D().today); return g >= 1 && g <= 4 ? sun : addDays(sun, 7); };
+  const canSetLunch = (kid) => amParent() || String(kid).toLowerCase() === String(S.me).toLowerCase();
+  function lunchCounts(sun) {
+    const c = { pack: 0, buy: 0, off: 0, open: 0 };
+    schoolDays(sun).forEach((d) => D().settings.kids.forEach((k) => { const v = lunchOf(d, k); c[v || 'open']++; }));
+    return c;
+  }
+  const lunchSum = (c) => [c.pack ? '🎒 ' + c.pack + ' packed' : '', c.buy ? '🏫 ' + c.buy + ' buying' : '', c.off ? '🏠 ' + c.off + ' no school' : '', c.open ? c.open + ' to choose' : ''].filter(String).join(' · ');
+  // "🎒 Kim packs · 🏫 Lee buys" for one day ('' when nobody has chosen).
+  function lunchDayText(date) {
+    if (!canLunch() || !isSchoolDay(date)) return '';
+    const bits = D().settings.kids.map((k) => { const v = lunchOf(date, k); return v ? LUNCH[v][0] + ' ' + k + ' ' + LUNCH[v][2] : ''; }).filter(String);
+    return bits.join(' · ');
+  }
+  // Day sheet, under Lunch on a school day: who buys / packs, tap → the week's lunch sheet.
+  function lunchSlotLine(day) {
+    if (!canLunch() || !isSchoolDay(day)) return '';
+    const t = lunchDayText(day);
+    return '<button type="button" class="lunch-line" data-act="open-lunches" data-v="' + sundayOf(day) + '">' + esc(t || '🎒 School lunch: buy or pack?') + ' ›</button>';
+  }
+  function lunchCard() {
+    if (!canLunch()) return '';
+    const sun = lunchFocus();
+    const days = schoolDays(sun);
+    const c = lunchCounts(sun);
+    const rows = D().settings.kids.map((k) => '<div class="lunch-peek"><b>' + esc(k) + '</b><span>' + days.map((d) => { const v = lunchOf(d, k); return '<span class="lp-day' + (v ? '' : ' open') + '" title="' + esc(dayName(d)) + '">' + (v ? LUNCH[v][0] : '·') + '</span>'; }).join('') + '</span></div>').join('');
+    const head = '<div class="lunch-peek lp-head"><b></b><span>' + days.map((d) => '<span class="lp-day">' + dayName(d).charAt(0) + '</span>').join('') + '</span></div>';
+    return '<button class="card lunch-card" data-act="open-lunches" data-v="' + sun + '"><div class="card-head"><span>🎒 SCHOOL LUNCHES · ' + md(days[0]) + '–' + md(days[4]) + '</span><span class="chev" aria-hidden="true">›</span></div>' +
+      head + rows + '<div class="note">' + esc(c.open === days.length * D().settings.kids.length ? 'Buy or pack? Tap to choose each day.' : lunchSum(c)) + '</div></button>';
+  }
+  function viewLunchSheet(sh) {
+    const sun = sh.week;
+    const days = schoolDays(sun);
+    const thisSun = sundayOf(D().today);
+    const c = lunchCounts(sun);
+    const wk = (v, label) => '<button type="button" class="' + (sun === v ? 'on' : '') + '" data-act="lunch-week" data-v="' + v + '">' + label + '</button>';
+    let h = '<div class="is-head"><div><h2>🎒 School lunches</h2><div class="is-sub">Buy or pack, ' + md(days[0]) + '–' + md(days[4]) + '</div></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
+      '<div class="seg">' + wk(thisSun, 'This week') + wk(addDays(thisSun, 7), 'Next week') + '</div>' +
+      '<p class="note lunch-sum">' + esc(lunchSum(c)) + '</p>';
+    D().settings.kids.forEach((k) => {
+      const mine = canSetLunch(k);
+      const prev = schoolDays(addDays(sun, -7)).map((d) => lunchOf(d, k));
+      const copy = mine && prev.some(String) && days.some((d, i) => lunchOf(d, k) !== prev[i]);
+      h += '<div class="lunch-kid"><div class="card-head"><span>' + esc(k.toUpperCase()) + '</span>' + (copy ? '<button type="button" class="link-btn" data-act="lunch-copy" data-who="' + esc(k) + '">Same as last week</button>' : '') + '</div>' +
+        days.map((d) => {
+          const v = lunchOf(d, k);
+          const past = d < D().today;
+          return '<div class="lunch-row' + (past ? ' past' : '') + '"><span class="lunch-day">' + esc(dayName(d) + ' ' + md(d)) + '</span><div class="seg seg-fit">' +
+            ['pack', 'buy', 'off'].map((x) => '<button type="button" class="' + (v === x ? 'on' : '') + '"' + (mine ? ' data-act="lunch-set" data-who="' + esc(k) + '" data-date="' + d + '" data-v="' + x + '"' : ' disabled') + ' aria-pressed="' + (v === x) + '">' + LUNCH[x][0] + ' ' + LUNCH[x][1] + '</button>').join('') +
+            '</div></div>';
+        }).join('') + '</div>';
+    });
+    h += '<p class="note">' + (c.pack ? 'Packing ' + c.pack + (c.pack === 1 ? ' lunch' : ' lunches') + ': add what goes in them in Shop by Friday so it makes the Giant Eagle order. ' : '') +
+      (amParent() ? '→ Hearth puts these on each school day’s Lunch.' : 'A parent can change these.') + '</p>';
+    return h;
+  }
   // Text for Hearth Helper: one block per day, Breakfast / Lunch / Snack / Dinner. Since Nov 7 (owner: "Hearth can
   // take notes and who's assigned") each meal can carry a Cooking: line (Plan cook → Hearth's assignee) and a
   // Note: line (time, serves, an early-start heads-up from the recipe card, who asked for it, the plan note).
@@ -2772,12 +2839,13 @@
     let cooks = false, notes = false;
     days.forEach((d) => {
       const rows = planDay(d);
+      const lunchT = lunchDayText(d); // api 78: who buys / packs rides on the Lunch row
       const lines = SLOTS.map((x) => {
         const p = rows[x[0]];
         const t = planText(p, true);
-        if (!t) return '';
+        if (!t) return x[0] === 'lunch' && lunchT ? x[1] + ': ' + lunchT : '';
         const ck = canCook() ? cookShort(p).replace(' & ', ', ') : '';
-        const nt = hearthNote(p, x[0]);
+        const nt = [hearthNote(p, x[0]), x[0] === 'lunch' ? lunchT : ''].filter(String).join(' · ');
         if (ck) cooks = true;
         if (nt) notes = true;
         return x[1] + ': ' + t + (ck ? '\n  Cooking: ' + ck : '') + (nt ? '\n  Note: ' + nt : '');
@@ -2858,6 +2926,7 @@
     const hearthBtn = (week) => '<button class="btn btn-outline btn-sm" data-act="open-hearth" data-v="' + week + '">→ Hearth</button>';
     let html = weekBtn();
     html += viewMealRequests();
+    html += lunchCard();
     html += viewHeroMeals(meals);
     html += '<section class="card"><div class="card-head"><span>THIS WEEK</span><span class="head-btns"><span class="sub">' + planned(w.thisWeek).length + ' of ' + w.thisWeek.length + (canSlots() ? ' days' : ' dinners') + '</span>' + (canHearth && !w.nextWeek.length ? hearthBtn('this') : '') + '</span></div>' +
       weekStrip('this', w.thisWeek, plan, meals) + weekCostLine('this', w.thisWeek) + '</section>';
@@ -4046,7 +4115,7 @@
     } else if (kind === 'emoji') {
       control = '<div class="emoji-row">' + real.map((o) => '<button type="button" class="emoji-btn" data-act="ask-pick" data-id="' + r.id + '" data-v="' + esc(o) + '">' + esc(o) + '</button>').join('') + '</div>';
     } else if (kind === 'pick') {
-      control = '<div class="pick-list">' + real.map((o) => r.type === 'suggest' && /^pick one$/i.test(o)
+      control = '<div class="pick-list">' + (canLunch() && /^school lunches for next week/i.test(String(r.detail || '')) ? '<button type="button" class="pick-btn" data-act="open-lunches" data-v="' + addDays(sundayOf(D().today), 7) + '">🎒 Buy or pack each day</button>' : '') + real.map((o) => r.type === 'suggest' && /^pick one$/i.test(o)
         ? '<button type="button" class="pick-btn" data-act="suggest-go" data-id="' + r.id + '">💭 Pick one</button>'
         : isTypeOpt(o)
         ? '<button type="button" class="pick-btn pick-other" data-act="ask-type" data-id="' + r.id + '">' + esc(cleanOpt(o)) + '…</button>'
@@ -4345,6 +4414,7 @@
     if (sh.type === 'ideaview') inner = viewIdeaView(sh);
     if (sh.type === 'day') inner = viewDaySheet(sh);
     if (sh.type === 'hearth') inner = viewHearthSheet(sh);
+    if (sh.type === 'lunches') inner = viewLunchSheet(sh);
     if (sh.type === 'weekcost') inner = viewWeekCostSheet(sh);
     if (sh.type === 'points') inner = viewPointsSheet(sh);
     if (sh.type === 'pushall') inner = viewPushSheet(sh);
@@ -4568,6 +4638,26 @@
     'points-tab': (el) => { const sh = S.sheet; if (!sh || sh.type !== 'points') return; sh.tab = el.dataset.tab; if (sh.tab === 'history' && !sh.log) loadPointsLog(); render(); const b = document.querySelector('.sheet'); if (b) b.scrollTop = 0; },
     'points-who': (el) => { if (S.sheet && S.sheet.type === 'points') { S.sheet.who = el.dataset.v; render(); } },
     'points-reload': () => { loadPointsLog(); render(); },
+    'open-lunches': (el) => { S.sheet = { type: 'lunches', week: (el && el.dataset.v) || lunchFocus() }; render(); },
+    'lunch-week': (el) => { if (S.sheet) { S.sheet.week = el.dataset.v; render(); } },
+    'lunch-set': (el) => {
+      const who = el.dataset.who, date = el.dataset.date;
+      const v = lunchOf(date, who) === el.dataset.v ? '' : el.dataset.v; // tap the chosen one again to clear it
+      act('lunchSet', { who: who, days: [{ date: date, choice: v }] }, () => {
+        const L = D().lunches = D().lunches || {};
+        L[date] = L[date] || {};
+        if (v) L[date][who] = v; else delete L[date][who];
+      }, v ? LUNCH[v][0] + ' ' + who + ' ' + LUNCH[v][2] + ' ' + dayName(date) : 'Cleared');
+    },
+    'lunch-copy': (el) => {
+      const who = el.dataset.who, sun = S.sheet && S.sheet.week;
+      if (!sun) return;
+      const days = schoolDays(sun).map((d) => ({ date: d, choice: lunchOf(addDays(d, -7), who) })).filter((x) => x.choice);
+      act('lunchSet', { who: who, days: days }, () => {
+        const L = D().lunches = D().lunches || {};
+        days.forEach((x) => { L[x.date] = L[x.date] || {}; L[x.date][who] = x.choice; });
+      }, 'Same as last week for ' + who);
+    },
     'open-hearth': (el) => { S.sheet = { type: 'hearth', week: (el && el.dataset.v) || 'next' }; render(); },
     'hearth-week': (el) => { S.sheet.week = el.dataset.v; render(); },
     'open-weekcost': (el) => { S.sheet = { type: 'weekcost', week: el.dataset.v || 'this' }; render(); },

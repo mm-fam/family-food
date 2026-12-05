@@ -1146,3 +1146,18 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .job-banner.nocome { border-color: #F5B5B5; background: #FFF3F2; color: #991B1B; }
 .arrived .btn-block { margin-top: 8px; }
 .arrived .note { margin-top: 6px; }
+/* api 78: school lunches, buy or pack */
+.lunch-card { display: block; width: 100%; text-align: left; }
+.lunch-peek { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-size: 14px; }
+.lunch-peek span { display: inline-flex; gap: 6px; }
+.lp-day { width: 22px; text-align: center; }
+.lp-day.open { color: var(--muted, #8a8a8a); }
+.lunch-sum { margin: 8px 0 4px; }
+.lunch-kid { margin-top: 12px; }
+.lunch-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(0,0,0,.06); }
+.lunch-row.past { opacity: .55; }
+.lunch-day { width: 62px; flex: none; font-size: 13px; font-weight: 600; }
+.lunch-row .seg { flex: 1; margin: 0; }
+.lunch-row .seg button { font-size: 13px; padding: 7px 4px; }
+.lunch-line { display: block; width: 100%; text-align: left; margin: -2px 0 8px; padding: 6px 10px; border: 0; border-radius: 10px; background: #FFF7E6; color: #7A4B00; font-size: 13px; }
+.lp-head { font-size: 11px; font-weight: 700; color: var(--muted, #8a8a8a); padding-bottom: 0; }

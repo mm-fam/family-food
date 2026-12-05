@@ -25,7 +25,17 @@ const TABS = {
   products: 'Products',
   jobs: 'Cart Jobs',
   points: 'Points',
+  lunches: 'Lunches',
 };
+
+// School lunches, buy or pack (api 78; a parent's 💡, Dec 5: "pull whether the girls buy or pack for lunch", then the
+// owner: "we want the pack/buy decision to be facilitated in Poppy; we can send to Hearth if needed"). One row per
+// choice, append-only, created on first use; the newest row for a date + kid wins. choice: pack | buy | off (no
+// school that day / home). A kid sets her own days; a parent sets anyone's.
+const LUNCH_HEAD = ['date', 'who', 'choice', 'by', 'at'];
+const LUNCH_CHOICES = ['pack', 'buy', 'off', ''];
+const LUNCH_DAYS_BACK = 7;
+const LUNCH_DAYS_AHEAD = 21;
 
 // Points (api 16): points earned outside the Inbox (adding to the List, asking for a meal, handling a kid's
 // request). Append-only ledger, created on first use. Inbox points stay on their Review rows.
@@ -461,7 +471,12 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      (runbook §13 step 10–12, not waiting for the daily pass) and moves every List row that was in that order's cart
 //      but didn't come back to `needed` at the other grocery store, note "🚫 Didn't come in the <store> order <Mon D>".
 //      The daily order-history passes do the same for every order they read. No new columns.
-const API_VERSION = 77;
+// 78 = (a parent's 💡 Dec 5, then the owner: "the pack/buy decision … facilitated in Poppy; we can send to Hearth")
+//      lunchSet {who, days: [{date, choice}]} (or {who, date, choice}): school-lunch buy / pack / off per kid per day
+//      in a new Lunches tab (newest row wins; '' clears). Kids set only their own; parents anyone's. state.lunches =
+//      {date: {kid: choice}} for the last 7 and next 21 days. The app's 🎒 School lunches sheet sets it; → Hearth
+//      carries it on the Lunch row.
+const API_VERSION = 78;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -588,6 +603,7 @@ function handle(req) {
     listHold: () => withLock(() => listHold(req)),
     requestOrder: () => withLock(() => requestOrder(req)),
     cartJob: () => withLock(() => addCartJob(Object.assign({}, req, { _system: false }))),
+    lunchSet: () => withLock(() => setLunches(req)),
     cartJobCancel: () => withLock(() => cancelCartJob(req)),
     cartJobsOpen: () => openCartJobs(req),
     cartPush: () => withLock(() => cartPush(req)),
@@ -896,6 +912,7 @@ function buildState() {
     stock: stockLatest,
     products: productsMap(),
     cartJobs: recentCartJobs(today),
+    lunches: lunchesState(today),
     points: pointsSummary(today),
     settings: {
       parents: String(settings.parents || '').split(',').map((s) => s.trim()).filter(String),
@@ -3475,6 +3492,58 @@ function unmappedAnswer(r, answer, who) {
   const old = items.find((i) => i.id === row.item_id);
   if (old && old.status !== 'Drop') setFields(TABS.items, old._row, { status: 'Drop', notes: (old.notes ? old.notes + '. ' : '') + 'Two or more things: ' + found.map((i) => i.name + ' (' + i.id + ')').join(' + ') + ' (' + who + ', ' + isoDate(new Date()) + ')' });
   return { list: id, split: found.map((i) => i.id), rows: added.map((x) => x && x.id) };
+}
+
+/* ---------------------------------------------------------------- school lunches (api 78) */
+
+function lunchSheet() {
+  let sh = tab(TABS.lunches);
+  if (!sh) { sh = SpreadsheetApp.getActive().insertSheet(TABS.lunches); sh.appendRow(LUNCH_HEAD); sh.setFrozenRows(1); }
+  return sh;
+}
+
+function kidNames() {
+  return String(settingsMap().kids || '').split(',').map((x) => x.trim()).filter(String);
+}
+
+// {date: {kid: choice}}, newest row per date + kid, blanks dropped.
+function lunchesState(today) {
+  if (!tab(TABS.lunches)) return {};
+  const out = {};
+  readTab(TABS.lunches).forEach((r) => {
+    const d = String(r.date || '').replace(/^'/, '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+    const gap = daysBetween(today, d);
+    if (gap < -LUNCH_DAYS_BACK || gap > LUNCH_DAYS_AHEAD) return;
+    (out[d] = out[d] || {})[String(r.who)] = String(r.choice || '');
+  });
+  Object.keys(out).forEach((d) => {
+    Object.keys(out[d]).forEach((k) => { if (!out[d][k]) delete out[d][k]; });
+    if (!Object.keys(out[d]).length) delete out[d];
+  });
+  return out;
+}
+
+function setLunches(req) {
+  const kids = kidNames();
+  const who = kids.find((k) => k.toLowerCase() === String(req.who || '').trim().toLowerCase());
+  if (!who) throw new Error('Lunches are for ' + (kids.join(' and ') || 'the kids'));
+  if (isKid(req.by) && String(req.by).trim().toLowerCase() !== who.toLowerCase()) throw new Error('You can only choose your own lunches');
+  const days = Array.isArray(req.days) ? req.days : [{ date: req.date, choice: req.choice }];
+  if (!days.length || days.length > 14) throw new Error('Pick up to two weeks at a time');
+  lunchSheet();
+  const now = lunchesState(isoDate(new Date()));
+  const changed = [];
+  days.forEach((x) => {
+    const date = String((x && x.date) || '').slice(0, 10);
+    const choice = String((x && x.choice) || '').toLowerCase();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Lunch needs a date');
+    if (LUNCH_CHOICES.indexOf(choice) < 0) throw new Error('Pack, buy or no school');
+    if (((now[date] || {})[who] || '') === choice) return; // no change, no row
+    appendObj(TABS.lunches, { date: "'" + date, who: who, choice: choice, by: req.by || '', at: nowStamp() });
+    changed.push(date);
+  });
+  return { who: who, changed: changed };
 }
 
 /* ---------------------------------------------------------------- cart jobs (api 12) */

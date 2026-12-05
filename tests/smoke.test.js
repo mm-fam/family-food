@@ -222,6 +222,25 @@ test("What didn't come? queues one 'arrived' job for that store, parents only (a
   assert.ok(!b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'ALL', kind: 'arrived' }).ok, 'one store at a time');
 });
 
+test('school lunches: kids choose their own buy / pack, parents anyone\'s, newest wins (api 78)', () => {
+  const b = fresh();
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  let r = b.call({ action: 'lunchSet', pass: PASS, by: 'Kim', who: 'Kim', days: [{ date: d(2), choice: 'pack' }, { date: d(3), choice: 'buy' }] });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.state.lunches[d(2)].Kim, 'pack');
+  assert.strictEqual(r.state.lunches[d(3)].Kim, 'buy');
+  assert.ok(!b.call({ action: 'lunchSet', pass: PASS, by: 'Kim', who: 'Lee', date: d(2), choice: 'pack' }).ok, 'not your sister’s');
+  assert.ok(!b.call({ action: 'lunchSet', pass: PASS, by: 'Pat', who: 'Pat', date: d(2), choice: 'pack' }).ok, 'kids only');
+  assert.ok(!b.call({ action: 'lunchSet', pass: PASS, by: 'Pat', who: 'Kim', date: d(2), choice: 'maybe' }).ok);
+  r = b.call({ action: 'lunchSet', pass: PASS, by: 'Pat', who: 'Kim', date: d(2), choice: 'off' });
+  assert.strictEqual(r.state.lunches[d(2)].Kim, 'off', 'a parent can change it; newest wins');
+  const before = rows(b, 'Lunches').length;
+  b.call({ action: 'lunchSet', pass: PASS, by: 'Pat', who: 'Kim', date: d(2), choice: 'off' });
+  assert.strictEqual(rows(b, 'Lunches').length, before, 'same choice again adds no row');
+  r = b.call({ action: 'lunchSet', pass: PASS, by: 'Pat', who: 'kim', date: d(3), choice: '' });
+  assert.ok(!r.state.lunches[d(3)], 'blank clears the day');
+});
+
 test('store options: option rows never become what we buy; which cards and picks (api 51)', () => {
   const t = require('./fixture').tabs();
   t.Items.push(require('./fixture').H.Items.map((h) => ({ id: 'i007', name: 'To-go coffee cups', store: 'TGT', group: 'Paper & cleaning', status: 'Sometimes', notes: 'Added in app by Pat' })[h] || ''));
