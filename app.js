@@ -1566,6 +1566,7 @@
 
     html += viewInstallTip();
     if (!canCarts()) html += viewJobBanner();
+    html += viewNoComeBanner();
     html += weekBtn();
     html += viewTodoTiles(); // Nov 9: Use soon, Must-haves, Missing for meals, Staples as one row of tiles
     const requests = requests0.filter((r) => listQOk(r) && listStoreOk(r) && listWhoOk(r));
@@ -2530,6 +2531,7 @@
         '</div>';
     }
     html += '</section>';
+    html += viewArrived(code);
     // Search + Filter (owner, Nov 7: a 65-line Giant Eagle cart was tough to reconcile). Every typed word must be in
     // the item's name, its note, its aisle, or the store's product name. Show narrows the lines; Sort orders them.
     const q = String(S.cartQuery || '').trim().toLowerCase();
@@ -4156,7 +4158,37 @@
   /* ---------- cart jobs (api 12) ---------- */
   const canJobs = () => Number(D().api || 0) >= 12;
   const JOB_OPEN = ['queued', 'running', 'waiting'];
-  const jobs = () => (D().cartJobs || []).filter((j) => j.kind !== 'signin' && j.kind !== 'all');
+  const jobs = () => (D().cartJobs || []).filter((j) => j.kind !== 'signin' && j.kind !== 'all' && j.kind !== 'arrived');
+  // 🚚 What didn't come? (api 77; a parent's 💡 Dec 5): reads the store's newest delivered order on the laptop and puts
+  // anything that was in the cart but didn't come back on the List for the other grocery store. Kept apart from the
+  // cart's own jobs so it never reads as "waiting to update" the cart.
+  const canArrived = () => Number(D().api || 0) >= 77;
+  const arrivedJob = (code) => (D().cartJobs || []).find((j) => j.kind === 'arrived' && j.store === code);
+  const NOCOME_RE = /Didn['’]t come in the (.+?) order(?: ([A-Z][a-z]{2} \d{1,2}))?/;
+  const noCome = (r) => { const m = r && r.status === 'needed' && String(r.note || '').match(NOCOME_RE); return m ? { store: m[1], day: m[2] || '' } : null; };
+  function arrivedLine(j) {
+    const st = storeOf(j.store).name;
+    if (j.status === 'queued' || j.status === 'waiting') return { cls: 'wait', text: '⏳ Waiting for the laptop to read the latest ' + st + ' order' + (j.status === 'waiting' && j.result ? ': ' + j.result : '') };
+    if (j.status === 'running') return { cls: 'run', text: '🔄 Reading the ' + st + ' order now…' };
+    if (j.status === 'done') return { cls: 'done', text: '🚚 Order read ' + fmtWhen(j.finished_at || j.at) + (j.result ? ': ' + j.result : '') };
+    if (j.status === 'failed') return { cls: 'fail', text: 'Couldn’t read the ' + st + ' order' + (j.result ? ': ' + j.result : '') };
+    return { cls: 'off', text: '' };
+  }
+  function viewArrived(code) {
+    if (!canArrived() || isKid(S.me)) return '';
+    const st = storeOf(code);
+    const j = arrivedJob(code);
+    const busy = j && JOB_OPEN.indexOf(j.status) >= 0;
+    const fresh = j && (busy || daysSince(String(j.finished_at || j.at).slice(0, 10)) <= 3);
+    const l = fresh ? arrivedLine(j) : null;
+    const missed = D().list.filter((r) => { const m = noCome(r); return m && m.store === st.name; });
+    let h = '<section class="card arrived"><div class="card-head">🚚 ORDER CAME?</div>' +
+      (l && l.text ? '<div class="job job-' + l.cls + '"><span>' + esc(l.text) + '</span>' + (busy && j.status !== 'running' ? '<button class="btn btn-plain btn-sm" data-act="job-cancel" data-id="' + esc(j.id) + '">Cancel</button>' : '') + '</div>' : '');
+    if (missed.length) h += '<div class="note">Didn’t come, back on the List:</div>' + missed.map((r) => listRow(r)).join('');
+    h += '<button class="btn btn-outline btn-block" data-act="cart-job" data-kind="arrived" data-store="' + code + '"' + (busy ? ' disabled' : '') + '>What didn’t come?</button>' +
+      '<p class="note">After a ' + esc(st.name) + ' order arrives, the laptop reads it and puts anything that didn’t come back on the List' + (code === 'WF' || code === 'GE' ? ' for ' + (code === 'WF' ? 'Giant Eagle' : 'Whole Foods') : '') + ', so it can go in the next cart.</p></section>';
+    return h;
+  }
   // Sign-in checks and "Laptop's on: update everything" runs (kind all, api 50): store ALL, shown only in the top card.
   const signinJobs = () => (D().cartJobs || []).filter((j) => j.kind === 'signin' || j.kind === 'all');
   // Stores ready (api 42): is each store signed in on the cart computer? From Settings via the cart runner.
@@ -4216,6 +4248,14 @@
     return '<div class="job job-' + l.cls + '"><span>' + esc(l.text) + '</span>' + cancel + '</div>';
   }
   // A one-line heads-up on the List while a job is open, or for 12 hours after a build finishes.
+  // api 77: a What didn't come? that found something stays on top of the List for a day (parents).
+  function viewNoComeBanner() {
+    if (!canArrived() || isKid(S.me)) return '';
+    const now = Date.now();
+    return (D().cartJobs || []).filter((j) => j.kind === 'arrived' && j.status === 'done' && j.finished_at && /didn/i.test(String(j.result || '')) &&
+      now - new Date(String(j.finished_at)).getTime() < 24 * 3600000)
+      .map((j) => '<button class="job-banner nocome" data-act="cart-open" data-store="' + j.store + '">' + esc('🚫 ' + storeOf(j.store).name + ' order: ' + j.result) + '</button>').join('');
+  }
   function viewJobBanner() {
     if (!canJobs()) return '';
     const now = Date.now();
@@ -4640,13 +4680,18 @@
       const code = el.dataset.store;
       const kind = el.dataset.kind;
       act('cartJob', { store: code, kind: kind }, () => {
+        if (kind === 'arrived') {
+          const a = arrivedJob(code);
+          if (!a || JOB_OPEN.indexOf(a.status) < 0) D().cartJobs = [{ id: tmpId(), at: new Date().toISOString().slice(0, 19), by: S.me, store: code, kind: 'arrived', status: 'queued' }].concat(D().cartJobs || []);
+          return;
+        }
         if (!latestJob(code, kind) || JOB_OPEN.indexOf(latestJob(code, kind).status) < 0) {
           D().cartJobs = [{ id: tmpId(), at: new Date().toISOString().slice(0, 19), by: S.me, store: code, kind: kind, status: 'queued' }].concat(jobs());
         }
         if ((kind === 'signin' || kind === 'all') && Number(D().api || 0) >= 49) CART_STORES.forEach((k) => {
           if (!openJobs(k).some((j) => j.kind === 'check')) D().cartJobs = [{ id: tmpId(), at: new Date().toISOString().slice(0, 19), by: S.me, store: k, kind: 'check', status: 'queued' }].concat(D().cartJobs || []);
         });
-      }, kind === 'all' ? 'Got it. The laptop starts within a minute when it’s on' : kind === 'signin' ? 'Updating all 4 carts' : kind === 'check' ? 'Cart check queued' : 'Cart build queued');
+      }, kind === 'arrived' ? 'Got it. The laptop reads the order when it’s on' : kind === 'all' ? 'Got it. The laptop starts within a minute when it’s on' : kind === 'signin' ? 'Updating all 4 carts' : kind === 'check' ? 'Cart check queued' : 'Cart build queued');
     },
     'open-me': () => { S.sheet = { type: 'me' }; render(); },
     'cart-open': (el) => { S.cartOpen = el.dataset.store || ''; S.tab = 'carts'; store.set('ff_tab', 'carts'); S.sheet = null; render(); window.scrollTo(0, 0); },

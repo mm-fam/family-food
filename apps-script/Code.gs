@@ -41,7 +41,7 @@ const JOB_STORES = ['GE', 'WF', 'TGT', 'AMZ'];
 const DELIVERY_SOURCES = { WG: 'Wildgrain', BB: 'Bleu Box' };
 const isDeliveryItem = (it) => !!(it && DELIVERY_SOURCES[String(it.store || '')]);
 const STORE_NAMES = { GE: 'Giant Eagle', WF: 'Whole Foods', TGT: 'Target', AMZ: 'Amazon' };
-const JOB_KINDS = ['build', 'check', 'signin', 'all']; // signin / all = store 'ALL' (api 42 / 50)
+const JOB_KINDS = ['build', 'check', 'signin', 'all', 'arrived']; // signin / all = store 'ALL' (api 42 / 50); arrived (api 77)
 const JOB_OPEN = ['queued', 'running', 'waiting']; // waiting = runner tried, computer/Chrome/sign-in not ready; it retries
 const JOB_SHOW_DAYS = 14;
 
@@ -455,7 +455,13 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      worded the same as one answered in 90 days) are hidden in state and closed by dailyCards; kids' missions capped at
 //      2 a day, no same item to the same kid within 14 days, a meal's checks go to a kid it fits; head-to-heads skip
 //      meals that don't fit you; state.mealFlags / eatStyle / made (⭐ You made this happen; Review `heard`).
-const API_VERSION = 76;
+// 77 = (a parent's 💡, Dec 5: "after I place a Whole Foods order … I'd love to know if something didn't get delivered so
+//      I can add it to the other cart") cartJob {store, kind: 'arrived'}: a parent taps 🚚 What didn't come? on a
+//      store's cart screen once an order has come. The cart runner reads that store's newest delivered order right away
+//      (runbook §13 step 10–12, not waiting for the daily pass) and moves every List row that was in that order's cart
+//      but didn't come back to `needed` at the other grocery store, note "🚫 Didn't come in the <store> order <Mon D>".
+//      The daily order-history passes do the same for every order they read. No new columns.
+const API_VERSION = 77;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it

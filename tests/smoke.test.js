@@ -211,6 +211,17 @@ test("Laptop's on: one 'all' job plus a check per store", () => {
   assert.ok(!b.call({ action: 'cartJob', pass: PASS, by: 'Kim', store: 'ALL', kind: 'all' }).ok, 'kids can’t start it');
 });
 
+test("What didn't come? queues one 'arrived' job for that store, parents only (api 77)", () => {
+  const b = fresh();
+  assert.ok(!b.call({ action: 'cartJob', pass: PASS, by: 'Kim', store: 'WF', kind: 'arrived' }).ok, 'kids can’t start it');
+  const r = b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'WF', kind: 'arrived' });
+  assert.strictEqual(r.ok, true, r.error);
+  const open = r.state.cartJobs.filter((j) => j.status === 'queued');
+  assert.deepStrictEqual(open.map((j) => j.store + ' ' + j.kind), ['WF arrived'], 'no cart check or build rides along');
+  assert.strictEqual(b.call({ action: 'cartJob', pass: PASS, by: 'Sam', store: 'WF', kind: 'arrived' }).result.already, true);
+  assert.ok(!b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'ALL', kind: 'arrived' }).ok, 'one store at a time');
+});
+
 test('store options: option rows never become what we buy; which cards and picks (api 51)', () => {
   const t = require('./fixture').tabs();
   t.Items.push(require('./fixture').H.Items.map((h) => ({ id: 'i007', name: 'To-go coffee cups', store: 'TGT', group: 'Paper & cleaning', status: 'Sometimes', notes: 'Added in app by Pat' })[h] || ''));

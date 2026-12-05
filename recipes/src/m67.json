@@ -1,0 +1,28 @@
+{
+ "id": "m67",
+ "name": "🍌 Banana Pudding",
+ "kind": "snack",
+ "what": "No-bake layers of vanilla pudding, Nilla wafers and bananas, chilled.",
+ "minutes": 270,
+ "serves": "8–10 (9×13 dish)",
+ "early": "Make it in the morning or the night before: it chills 4 hours.",
+ "core": [
+  { "name": "Sweetened condensed milk", "item": "i310", "out": "make the pudding with milk per the box" },
+  { "name": "Instant vanilla pudding", "item": "i306", "out": "banana cream instant" },
+  { "name": "Heavy cream (3 cups)", "item": "i032", "out": "a tub of Cool Whip" },
+  { "name": "Nilla wafers", "item": "i309", "out": "graham crackers" },
+  { "name": "Ripe bananas (4–5)", "item": "i001", "out": "strawberries" }
+ ],
+ "extras": "vanilla (1 tsp), cold milk instead of the water",
+ "moves": [
+  { "text": "Pull the must-haves onto the counter. Whisk condensed milk, 1½ cups ice water and the pudding mix until smooth." },
+  { "text": "Chill until thick.", "time": "30 min" },
+  { "text": "Whip the cold cream and vanilla to stiff peaks. Fold into the pudding, gently." },
+  { "text": "Layer: pudding, wafers, bananas. Repeat. Wafers on top." },
+  { "text": "Wrap and chill.", "time": "4 hr" }
+ ],
+ "key": "Everything cold. Warm cream won't whip.",
+ "done": "A spoon cuts through the soft wafers.",
+ "plan_b": "Cream won't whip? Fold in Cool Whip, or serve pudding cups topped with bananas and wafers.",
+ "draft": true
+}

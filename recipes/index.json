@@ -1,5 +1,5 @@
 {
- "built": "2026-11-07",
+ "built": "2026-12-05",
  "recipes": {
   "m01": {
    "name": "🌮 Taco Fiesta",
@@ -517,6 +517,17 @@
    "minutes": 60,
    "draft": true,
    "early": ""
+  },
+  "m67": {
+   "name": "🍌 Banana Pudding",
+   "pdf": "recipes/m67.pdf",
+   "img": [
+    "recipes/img/m67-1.jpg"
+   ],
+   "serves": "8–10 (9×13 dish)",
+   "minutes": 270,
+   "draft": true,
+   "early": "Make it in the morning or the night before: it chills 4 hours."
   }
  }
 }

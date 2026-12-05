@@ -1142,3 +1142,7 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .pr-list.heard li { margin: 6px 0; }
 .vote-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
 .vote-chip { border: 1px solid var(--line); background: var(--card, #fff); border-radius: 99px; padding: 6px 12px; font: inherit; font-size: 13px; font-weight: 600; color: inherit; cursor: pointer; }
+/* api 77: What didn't come? */
+.job-banner.nocome { border-color: #F5B5B5; background: #FFF3F2; color: #991B1B; }
+.arrived .btn-block { margin-top: 8px; }
+.arrived .note { margin-top: 6px; }
