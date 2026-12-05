@@ -1177,3 +1177,9 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .kit-q { width: 100%; }
 .kit-hits { display: flex; flex-direction: column; margin-top: 4px; }
 .kit-hit { text-align: left; border: 0; background: #fff; padding: 8px 10px; border-bottom: 1px solid #F5E6C8; font-size: 14px; }
+/* Dec 5: school-day Lunch row = buy / pack */
+.dt-line.school .dt-v { color: #7A4B00; }
+.dt-menu { display: block; font-size: 10px; opacity: .8; line-height: 1.2; }
+.slot-school { flex: 1; min-width: 0; }
+.slot-school .lunch-line { margin: 0; }
+.dt-menu { white-space: normal; overflow: visible; text-overflow: clip; }

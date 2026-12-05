@@ -1739,7 +1739,7 @@
         days.map((d) => {
           const p = planDay(d);
           const din = planText(p.dinner);
-          const rest = SLOTS.filter((x) => x[0] !== 'dinner').map((x) => planText(p[x[0]])).filter(String);
+          const rest = SLOTS.filter((x) => x[0] !== 'dinner').map((x) => x[0] === 'lunch' && schoolLunchDay(d) ? lunchDayText(d) : planText(p[x[0]])).filter(String);
           return '<div class="row"><button class="row-main" data-act="open-day" data-day="' + d + '"><span class="row-name">' + esc((d === D().today ? 'Today' : dayName(d)) + ' · ') +
             (din ? esc(din) : '<span class="week-gap">Nothing planned · tap to pick</span>') + '</span>' + (rest.length ? '<span class="row-meta">' + esc(rest.join(' · ')) + '</span>' : '') + '</button></div>';
         }).join('');
@@ -2625,6 +2625,10 @@
       // All four meals, top to bottom, same size (Nov 1 family demo): breakfast, lunch, snack, dinner.
       const any = SLOTS.some((x) => planText(rows[x[0]]));
       const lines = SLOTS.map((x) => {
+        if (x[0] === 'lunch' && schoolLunchDay(day)) {
+          const lt = lunchTileText(day), mn = schoolMenuShort(day);
+          return '<span class="dt-line school"><span class="dt-k">' + x[1] + '</span><span class="dt-v">' + esc(lt) + (mn ? '<small class="dt-menu">🍽 ' + esc(mn) + '</small>' : '') + '</span></span>';
+        }
         const t = planText(rows[x[0]]);
         const sg = !t && canSuggest() ? suggestionsFor(day, x[0]) : [];
         if (sg.length) return '<span class="dt-line sugg"><span class="dt-k">' + x[1] + '</span><span class="dt-v">💭 ' + esc(sg.length === 1 ? sg[0].meal.name : sg.length + ' ideas') + '</span></span>';
@@ -2686,6 +2690,7 @@
     return '<div class="is-head"><div><h2>' + esc((sh.day === D().today ? 'Today · ' : '') + dayName(sh.day) + ' ' + md(sh.day)) + '</h2></div>' +
       '<button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
       SLOTS.map((x) => {
+        if (x[0] === 'lunch' && schoolLunchDay(sh.day)) return schoolLunchSlot(sh.day, rows.lunch, readOnly);
         const p = rows[x[0]];
         const m = p && mealById(p.meal_id || '');
         const pi = planItem(p);
@@ -2700,12 +2705,12 @@
             '<div class="slot-pick' + (t ? ' set' : can ? ' sugg' : '') + (t && can ? ' swap' : '') + '"><span>' + esc(t || (can ? '💭 Suggest ' + x[1].toLowerCase() + '…' : '—')) +
             (t && can ? '<small class="slot-alt">💭 Suggest something else</small>' : '') + '</span>' +
             (can ? '<label class="sr" for="sugg-' + x[0] + '">' + (t ? 'Suggest something else for ' : 'Suggest ') + x[1].toLowerCase() + '</label><select id="sugg-' + x[0] + '" data-input="slot-suggest" data-day="' + sh.day + '" data-slot="' + x[0] + '">' +
-              mealOptions(meals, x[0], '') + '</select>' : '') + '</div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb + (x[0] === 'lunch' ? lunchSlotLine(sh.day) : '');
+              mealOptions(meals, x[0], '') + '</select>' : '') + '</div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb;
         }
         return '<div class="slot-row"><div class="slot-label">' + x[1] + '</div>' +
           '<div class="slot-pick' + (t ? ' set' : '') + '"><span>' + esc(t || '+ Pick ' + x[1].toLowerCase()) + '</span>' +
           '<label class="sr" for="slot-' + x[0] + '">' + x[1] + '</label><select id="slot-' + x[0] + '" data-input="slot-plan" data-day="' + sh.day + '" data-slot="' + x[0] + '">' +
-          slotOptions(meals, x[0], p) + '</select></div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb + (x[0] === 'lunch' ? lunchSlotLine(sh.day) : '') +
+          slotOptions(meals, x[0], p) + '</select></div>' + open + '</div>' + suggestBlock(sh.day, x[0]) + cb +
           (sh.find === x[0] ? slotFind(sh, x[0]) : '') + (sh.out && sh.out.slot === x[0] ? slotOut(sh, x[0]) : '');
       }).join('') +
       '<p class="note">' + (readOnly ? (canSuggest() ? (canSwap() ? 'Tap any ' : 'Tap an empty ') + nameList(kidSlots().map((k) => slotLabel(k).toLowerCase())).replace(' & ', ' or ') + ' spot to suggest a meal' + (canSwap() ? ', or something else for one that’s planned' : '') + '. A parent decides.' : 'Want something? Tap a meal in Our meals and Ask for it. A parent picks the day.') : 'Picking a meal replaces what was there. Leftovers come over from Hearth as they are.' + (canOut() ? ' Not cooking? Pick 🥡 Pick-up or 🍴 Eat out at the bottom of the list.' : '')) + '</p>';
@@ -2766,6 +2771,16 @@
   const schoolLunch = (date, kid) => { const sc = schoolOf(kid); return sc ? (((D().schoolMenu || {})[date] || {})[sc.code] || null) : null; };
   // api 80: no-school days come from the school calendar / menu (School Menu rows), never from a button.
   const dayOff = (date, kid) => { const sm = schoolLunch(date, kid); return !!(sm && sm.off); };
+  // Owner, Dec 5: on a school day the Lunch row IS the girls' buy / pack (with the school menu); a planned family
+  // lunch only on weekends and days nobody has school. No separate lunch card on Meals.
+  const schoolLunchDay = (date) => canLunch() && isSchoolDay(date) && (D().settings.kids || []).some((k) => !dayOff(date, k));
+  // Tile / day-sheet text: each kid with school that day, ❔ until she picks ("🎒 Kim · ❔ Lee").
+  function lunchTileText(date) {
+    return (D().settings.kids || []).filter((k) => !dayOff(date, k)).map((k) => { const v = lunchOf(date, k); return (v === 'pack' || v === 'buy' ? LUNCH[v][0] : '❔') + ' ' + k; }).join(' · ');
+  }
+  function schoolMenuShort(date) {
+    return (D().settings.kids || []).map((k) => { const sm = schoolLunch(date, k); return sm && sm.entree && !sm.off ? sm.entree : ''; }).filter(String).join(' · ');
+  }
   const sundayOf = (iso) => addDays(iso, -new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay());
   const schoolDays = (sun) => [1, 2, 3, 4, 5].map((n) => addDays(sun, n));
   const isSchoolDay = (iso) => { const g = new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay(); return g >= 1 && g <= 5; };
@@ -2784,10 +2799,16 @@
     const bits = D().settings.kids.map((k) => { const v = dayOff(date, k) ? 'off' : lunchOf(date, k); return v && LUNCH[v] ? LUNCH[v][0] + ' ' + k + ' ' + LUNCH[v][2] : ''; }).filter(String);
     return bits.join(' · ');
   }
-  // Day sheet, under Lunch on a school day: who buys / packs, tap → the week's lunch sheet.
+  // Day sheet, Lunch on a school day: the girls' buy / pack with the school menu, tap → the week's lunch sheet. A lunch
+  // planned there before this change still shows, with Take it off (parents), so nothing disappears quietly.
+  function schoolLunchSlot(day, p, readOnly) {
+    const t = planText(p);
+    return '<div class="slot-row"><div class="slot-label">Lunch</div><div class="slot-school">' + lunchSlotLine(day) +
+      (t ? '<div class="note">Also planned: ' + esc(t) + (readOnly ? '' : ' · <button class="link-btn" data-act="slot-clear-lunch" data-day="' + day + '">Take it off</button>') + '</div>' : '') + '</div></div>';
+  }
   function lunchSlotLine(day) {
     if (!canLunch() || !isSchoolDay(day)) return '';
-    const t = lunchDayText(day);
+    const t = schoolLunchDay(day) ? lunchTileText(day) : lunchDayText(day);
     const menus = D().settings.kids.map((k) => { const sm = schoolLunch(day, k); return sm && sm.entree ? k + ': ' + sm.entree : ''; }).filter(String);
     return '<button type="button" class="lunch-line" data-act="open-lunches" data-v="' + sundayOf(day) + '">' + esc(t || '🎒 School lunch: buy or pack?') + ' ›' +
       (menus.length ? '<small class="lunch-line-menu">🍽 ' + esc(menus.join(' · ')) + '</small>' : '') + '</button>';
@@ -2945,6 +2966,7 @@
       const lines = SLOTS.map((x) => {
         const p = rows[x[0]];
         const t = planText(p, true);
+        if (x[0] === 'lunch' && schoolLunchDay(d)) return lunchT ? x[1] + ': ' + lunchT : '';
         if (!t) return x[0] === 'lunch' && lunchT ? x[1] + ': ' + lunchT : '';
         const ck = canCook() ? cookShort(p).replace(' & ', ', ') : '';
         const nt = [hearthNote(p, x[0]), x[0] === 'lunch' ? lunchT : ''].filter(String).join(' · ');
@@ -3028,7 +3050,6 @@
     const hearthBtn = (week) => '<button class="btn btn-outline btn-sm" data-act="open-hearth" data-v="' + week + '">→ Hearth</button>';
     let html = weekBtn();
     html += viewMealRequests();
-    html += lunchCard();
     html += viewHeroMeals(meals);
     html += '<section class="card"><div class="card-head"><span>THIS WEEK</span><span class="head-btns"><span class="sub">' + planned(w.thisWeek).length + ' of ' + w.thisWeek.length + (canSlots() ? ' days' : ' dinners') + '</span>' + (canHearth && !w.nextWeek.length ? hearthBtn('this') : '') + '</span></div>' +
       weekStrip('this', w.thisWeek, plan, meals) + weekCostLine('this', w.thisWeek) + '</section>';
@@ -4759,6 +4780,13 @@
       const it = itemById(el.dataset.id), who = el.dataset.who;
       if (!it) return;
       act('lunchKit', { who: who, item_id: it.id, on: false }, () => { it.lunch_for = String(it.lunch_for || '').split(';').filter((n) => n && n.toLowerCase() !== who.toLowerCase()).join(';'); }, it.name + ' is out of ' + who + '’s packed lunch');
+    },
+    'slot-clear-lunch': (el) => {
+      const day = el.dataset.day; if (!day || isKid(S.me)) return;
+      const wk = addDays(day, -DAYS.indexOf(dayName(day)));
+      act('planSet', { date: day, day: dayName(day), week_of: wk, meal_id: '', item_id: '', slot: 'lunch', note: '' }, () => {
+        D().plan = D().plan.filter((p) => !(planDate(p) === day && slotOf(p) === 'lunch'));
+      }, 'Lunch plan taken off ' + dayName(day));
     },
     'open-lunches': (el) => { S.sheet = { type: 'lunches', week: (el && el.dataset.v) || lunchFocus() }; render(); },
     'lunch-week': (el) => { if (S.sheet) { S.sheet.week = el.dataset.v; render(); } },
