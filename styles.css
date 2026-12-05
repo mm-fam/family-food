@@ -1188,7 +1188,8 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .lunch-bar .lb-main { flex-basis: 100%; font-weight: 700; font-size: 16px; padding-right: 20px; }
 .lunch-bar .lb-sub { font-size: 13px; margin-top: 2px; }
 .lunch-bar .lb-go { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 20px; }
-.lunch-bar.due { background: #F59E0B; border-color: #D97706; color: #fff; box-shadow: 0 2px 8px rgba(217,119,6,.25); }
-.lunch-bar.set { padding: 8px 14px; }
+.lunch-bar.due { background: #FFF8E8; border-color: #F1DDB0; border-left: 4px solid #E2A33A; color: #5C3B00; }
+.lunch-bar.due .lb-sub { color: #7A5A1F; }
+.lunch-bar.set { padding: 8px 14px; background: #FBF8F2; border-color: #EEE6D6; color: #6B5530; }
 .lunch-bar.set .lb-main { font-size: 14px; flex-basis: auto; margin-right: 8px; }
 .lunch-bar.set .lb-sub { margin-top: 0; }
