@@ -2775,13 +2775,15 @@
   const dayOff = (date, kid) => { const sm = schoolLunch(date, kid); return !!(sm && sm.off); };
   // Owner, Dec 5: on a school day the Lunch row IS the girls' buy / pack (with the school menu); a planned family
   // lunch only on weekends and days nobody has school. No separate lunch card on Meals.
-  const schoolLunchDay = (date) => canLunch() && isSchoolDay(date) && (D().settings.kids || []).some((k) => !dayOff(date, k));
+  // Owner, Dec 5: each girl sees only her own lunches, school menu and packed-lunch list; parents see both.
+  const lunchKids = () => { const kids = D().settings.kids || []; const me = kids.find((k) => k.toLowerCase() === String(S.me).toLowerCase()); return me ? [me] : kids; };
+  const schoolLunchDay = (date) => canLunch() && isSchoolDay(date) && lunchKids().some((k) => !dayOff(date, k));
   // Tile / day-sheet text: each kid with school that day, ❔ until she picks ("🎒 Kim · ❔ Lee").
   function lunchTileText(date) {
-    return (D().settings.kids || []).filter((k) => !dayOff(date, k)).map((k) => { const v = lunchOf(date, k); return (v === 'pack' || v === 'buy' ? LUNCH[v][0] : '❔') + ' ' + k; }).join(' · ');
+    return lunchKids().filter((k) => !dayOff(date, k)).map((k) => { const v = lunchOf(date, k); return (v === 'pack' || v === 'buy' ? LUNCH[v][0] : '❔') + ' ' + k; }).join(' · ');
   }
   function schoolMenuShort(date) {
-    return (D().settings.kids || []).map((k) => { const sm = schoolLunch(date, k); return sm && sm.entree && !sm.off ? sm.entree : ''; }).filter(String).join(' · ');
+    return lunchKids().map((k) => { const sm = schoolLunch(date, k); return sm && sm.entree && !sm.off ? sm.entree : ''; }).filter(String).join(' · ');
   }
   const sundayOf = (iso) => addDays(iso, -new Date(String(iso).slice(0, 10) + 'T12:00:00').getDay());
   const schoolDays = (sun) => [1, 2, 3, 4, 5].map((n) => addDays(sun, n));
@@ -2791,14 +2793,14 @@
   const canSetLunch = (kid) => amParent() || String(kid).toLowerCase() === String(S.me).toLowerCase();
   function lunchCounts(sun) {
     const c = { pack: 0, buy: 0, off: 0, open: 0 };
-    schoolDays(sun).forEach((d) => D().settings.kids.forEach((k) => { const v = dayOff(d, k) ? 'off' : lunchOf(d, k); c[v === 'off' || v === 'pack' || v === 'buy' ? v : 'open']++; }));
+    schoolDays(sun).forEach((d) => lunchKids().forEach((k) => { const v = dayOff(d, k) ? 'off' : lunchOf(d, k); c[v === 'off' || v === 'pack' || v === 'buy' ? v : 'open']++; }));
     return c;
   }
   const lunchSum = (c) => [c.pack ? '🎒 ' + c.pack + ' packed' : '', c.buy ? '🏫 ' + c.buy + ' buying' : '', c.off ? '🏠 ' + c.off + ' no school' : '', c.open ? c.open + ' to choose' : ''].filter(String).join(' · ');
   // "🎒 Kim packs · 🏫 Lee buys" for one day ('' when nobody has chosen).
   function lunchDayText(date) {
     if (!canLunch() || !isSchoolDay(date)) return '';
-    const bits = D().settings.kids.map((k) => { const v = dayOff(date, k) ? 'off' : lunchOf(date, k); return v && LUNCH[v] ? LUNCH[v][0] + ' ' + k + ' ' + LUNCH[v][2] : ''; }).filter(String);
+    const bits = lunchKids().map((k) => { const v = dayOff(date, k) ? 'off' : lunchOf(date, k); return v && LUNCH[v] ? LUNCH[v][0] + ' ' + k + ' ' + LUNCH[v][2] : ''; }).filter(String);
     return bits.join(' · ');
   }
   // Day sheet, Lunch on a school day: the girls' buy / pack with the school menu, tap → the week's lunch sheet. A lunch
@@ -2811,7 +2813,7 @@
   function lunchSlotLine(day) {
     if (!canLunch() || !isSchoolDay(day)) return '';
     const t = schoolLunchDay(day) ? lunchTileText(day) : lunchDayText(day);
-    const menus = D().settings.kids.map((k) => { const sm = schoolLunch(day, k); return sm && sm.entree ? k + ': ' + sm.entree : ''; }).filter(String);
+    const menus = lunchKids().map((k) => { const sm = schoolLunch(day, k); return sm && sm.entree ? (lunchKids().length > 1 ? k + ': ' : '') + sm.entree : ''; }).filter(String);
     return '<button type="button" class="lunch-line" data-act="open-lunches" data-v="' + sundayOf(day) + '">' + esc(t || '🎒 School lunch: buy or pack?') + ' ›' +
       (menus.length ? '<small class="lunch-line-menu">🍽 ' + esc(menus.join(' · ')) + '</small>' : '') + '</button>';
   }
@@ -2834,7 +2836,7 @@
     let h = '<div class="is-head"><div><h2>🎒 School lunches</h2><div class="is-sub">Buy or pack, ' + md(days[0]) + '–' + md(days[4]) + '</div></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
       '<div class="seg">' + wk(thisSun, 'This week') + wk(addDays(thisSun, 7), 'Next week') + '</div>' +
       '<p class="note lunch-sum">' + esc(lunchSum(c)) + '</p>';
-    D().settings.kids.slice().sort((a, b) => (b.toLowerCase() === String(S.me).toLowerCase()) - (a.toLowerCase() === String(S.me).toLowerCase())).forEach((k) => {
+    lunchKids().forEach((k) => {
       const mine = canSetLunch(k);
       const prev = schoolDays(addDays(sun, -7)).map((d) => lunchOf(d, k));
       const copy = mine && prev.some((v) => v === 'pack' || v === 'buy') && days.some((d, i) => !dayOff(d, k) && (prev[i] === 'pack' || prev[i] === 'buy') && lunchOf(d, k) !== prev[i]);
