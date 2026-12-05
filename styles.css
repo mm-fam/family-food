@@ -1166,3 +1166,5 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .lunch-menu { flex-basis: 100%; padding-left: 70px; font-size: 12px; font-weight: 500; color: #7A4B00; margin-top: -2px; }
 .lunch-school { font-weight: 500; text-transform: none; letter-spacing: 0; }
 .lunch-line-menu { display: block; margin-top: 2px; opacity: .85; }
+/* api 80: no-school days from the school calendar */
+.lunch-off { flex: 1; font-size: 13px; color: var(--muted, #8a8a8a); padding: 7px 4px; }

@@ -255,7 +255,22 @@ test('school menu: the runner-written menu and which kid goes where reach the ap
   assert.strictEqual(s.schoolMenu[d(2)].MS.entree, 'Chicken & Waffles', 'newest row wins');
   assert.strictEqual(s.schoolMenu[d(3)].LS.entree, 'Mac & Cheese');
   assert.ok(!s.schoolMenu[d(60)], 'only the next three weeks');
+  assert.strictEqual(s.schoolMenu[d(2)].MS.off, false);
   assert.deepStrictEqual(s.lunchSchools, { Kim: { code: 'MS', name: 'Test Middle' }, Lee: { code: 'LS', name: 'Test Lower' } }, 'kids only');
+});
+
+test('school calendar: a no-school row marks the day off even if a menu row comes later (api 80)', () => {
+  const t = require('./fixture').tabs();
+  const d = (n) => { const x = new Date(); x.setDate(x.getDate() + n); return x.toISOString().slice(0, 10); };
+  t.Settings.push(['school_menus', 'MS|Test Middle|x'], ['lunch_schools', 'Kim=MS']);
+  t['School Menu'] = [['date', 'school', 'entree', 'sides', 'note', 'source', 'at'],
+    [d(4), 'MS', '', '', 'No school', 'school calendar', '2026-12-05T16:00:00'],
+    [d(4), 'MS', 'Pizza', '', '', 'menu site', '2026-12-06T16:00:00'],
+    [d(5), 'MS', '', '', 'Early dismissal', 'school calendar', '2026-12-05T16:00:00']];
+  const s = loadBackend(t, { FAMILY_PASSCODE: PASS }).call({ action: 'state', pass: PASS, by: 'Pat' }).state;
+  assert.strictEqual(s.schoolMenu[d(4)].MS.off, true);
+  assert.strictEqual(s.schoolMenu[d(4)].MS.note, 'No school', 'the calendar note stays');
+  assert.strictEqual(s.schoolMenu[d(5)].MS.off, false, 'early dismissal is still a school day');
 });
 
 test('store options: option rows never become what we buy; which cards and picks (api 51)', () => {

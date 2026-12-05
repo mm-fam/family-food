@@ -42,6 +42,10 @@ const LUNCH_DAYS_AHEAD = 21;
 // from each school's own menu site (Settings school_menus), read-only for the app. Which kid goes where: Settings
 // lunch_schools ("Kid=CODE; Kid2=CODE2"). School names and menu links live only in Settings (this repo is public).
 const SCHOOL_MENU_HEAD = ['date', 'school', 'entree', 'sides', 'note', 'source', 'at'];
+// api 80 (owner: "the No School button is too much … I can get you the school calendar for the year so that info can be
+// hard coded in"): no-school days come from School Menu rows whose note says so (from the school calendar, source
+// "school calendar", or from the menu), not from a button.
+const NO_SCHOOL_RE = /no school|school closed|holiday break|winter break|spring break/i;
 
 // Points (api 16): points earned outside the Inbox (adding to the List, asking for a meal, handling a kid's
 // request). Append-only ledger, created on first use. Inbox points stay on their Review rows.
@@ -486,7 +490,9 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      sides, note}}} for yesterday through 21 days ahead from a new School Menu tab (written by the cart runner from
 //      Settings school_menus, newest row per date + school wins), and state.lunchSchools = {kid: {code, name}} from
 //      Settings lunch_schools + school_menus. The app shows the day's entrée under each kid's buy / pack row.
-const API_VERSION = 79;
+// 80 = (owner, Dec 5) the No school button is gone: state.schoolMenu[date][CODE].off is true when any School Menu row
+//      for that date + school says no school (the year's school calendar is loaded as rows, source "school calendar").
+const API_VERSION = 80;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -3571,7 +3577,10 @@ function schoolMenuState(today) {
     if (gap < -1 || gap > LUNCH_DAYS_AHEAD) return;
     const code = String(r.school || '').trim().toUpperCase();
     if (!code) return;
-    (out[d] = out[d] || {})[code] = { entree: String(r.entree || ''), sides: String(r.sides || ''), note: String(r.note || '') };
+    const prev = (out[d] = out[d] || {})[code];
+    // api 80: a day is off if ANY row for it says no school (the school calendar's rows win over a later menu row).
+    const off = (prev && prev.off) || NO_SCHOOL_RE.test(String(r.note || ''));
+    out[d][code] = { entree: String(r.entree || ''), sides: String(r.sides || ''), note: String(r.note || '') || (prev && prev.off ? prev.note : ''), off: off };
   });
   return out;
 }
