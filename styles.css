@@ -1183,3 +1183,12 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .slot-school { flex: 1; min-width: 0; }
 .slot-school .lunch-line { margin: 0; }
 .dt-menu { white-space: normal; overflow: visible; text-overflow: clip; }
+/* Dec 5: lunch picks bar */
+.lunch-bar { display: flex; flex-wrap: wrap; align-items: center; width: 100%; text-align: left; margin: 0 0 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid #F0D9A8; background: #FFF7E6; color: #7A4B00; position: relative; }
+.lunch-bar .lb-main { flex-basis: 100%; font-weight: 700; font-size: 16px; padding-right: 20px; }
+.lunch-bar .lb-sub { font-size: 13px; margin-top: 2px; }
+.lunch-bar .lb-go { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 20px; }
+.lunch-bar.due { background: #F59E0B; border-color: #D97706; color: #fff; box-shadow: 0 2px 8px rgba(217,119,6,.25); }
+.lunch-bar.set { padding: 8px 14px; }
+.lunch-bar.set .lb-main { font-size: 14px; flex-basis: auto; margin-right: 8px; }
+.lunch-bar.set .lb-sub { margin-top: 0; }

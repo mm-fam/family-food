@@ -740,7 +740,8 @@
 
   function viewNav() {
     const req = D().list.filter((r) => r.status === 'requested').length;
-    const review = myQuestions().length + myApprovals();
+    const meKid = canLunch() && (D().settings.kids || []).find((k) => k.toLowerCase() === String(S.me).toLowerCase());
+    const review = myQuestions().length + myApprovals() + (meKid && lunchTodo(meKid).length ? 1 : 0);
     // List badge (Nov 10, owner): not how many things are on the List, but how many to-dos sit at its top: the
     // tiles (Use soon, Must-haves + staples, For meals, Needs a cart) plus kids' requests waiting for a parent.
     // Orange when a parent has requests waiting.
@@ -1565,6 +1566,7 @@
     let html = '';
 
     html += viewInstallTip();
+    html += viewLunchBar();
     if (!canCarts()) html += viewJobBanner();
     html += viewNoComeBanner();
     html += weekBtn();
@@ -2832,7 +2834,7 @@
     let h = '<div class="is-head"><div><h2>🎒 School lunches</h2><div class="is-sub">Buy or pack, ' + md(days[0]) + '–' + md(days[4]) + '</div></div><button class="x-btn" data-act="close-x" aria-label="Close">✕</button></div>' +
       '<div class="seg">' + wk(thisSun, 'This week') + wk(addDays(thisSun, 7), 'Next week') + '</div>' +
       '<p class="note lunch-sum">' + esc(lunchSum(c)) + '</p>';
-    D().settings.kids.forEach((k) => {
+    D().settings.kids.slice().sort((a, b) => (b.toLowerCase() === String(S.me).toLowerCase()) - (a.toLowerCase() === String(S.me).toLowerCase())).forEach((k) => {
       const mine = canSetLunch(k);
       const prev = schoolDays(addDays(sun, -7)).map((d) => lunchOf(d, k));
       const copy = mine && prev.some((v) => v === 'pack' || v === 'buy') && days.some((d, i) => !dayOff(d, k) && (prev[i] === 'pack' || prev[i] === 'buy') && lunchOf(d, k) !== prev[i]);
@@ -2852,6 +2854,32 @@
     h += '<p class="note">' + (c.pack ? 'Packing ' + c.pack + (c.pack === 1 ? ' lunch' : ' lunches') + ': add what goes in them in Shop by Friday so it makes the Giant Eagle order. ' : '') +
       (amParent() ? '→ Hearth puts these on each school day’s Lunch.' : 'A parent can change these.') + '</p>';
     return h;
+  }
+  /* ---------- 🎒 Lunch picks bar (owner, Dec 5: "too hard to find the buy/pack decision … need this to be easily
+     actioned. This is required where choosing dinners is helpful/optional.") ----------
+     On top of Meals, the List and the Inbox: big for a girl with days still to pick (and +1 on her Inbox badge), a
+     summary for parents, then a small "Lunches set" line once every school day is picked. */
+  function lunchTodo(kid, sun) {
+    return schoolDays(sun || lunchFocus()).filter((d) => d >= D().today && !dayOff(d, kid) && ['pack', 'buy'].indexOf(lunchOf(d, kid)) < 0);
+  }
+  function viewLunchBar() {
+    if (!canLunch()) return '';
+    const sun = lunchFocus();
+    const days = schoolDays(sun);
+    const range = md(days[0]) + '–' + md(days[4]);
+    const kids = D().settings.kids || [];
+    const me = kids.find((k) => k.toLowerCase() === String(S.me).toLowerCase());
+    const open = (cls, main, sub) => '<button type="button" class="lunch-bar ' + cls + '" data-act="open-lunches" data-v="' + sun + '"><span class="lb-main">' + main + '</span>' + (sub ? '<span class="lb-sub">' + sub + '</span>' : '') + '<span class="lb-go" aria-hidden="true">›</span></button>';
+    if (me) {
+      const todo = lunchTodo(me, sun);
+      if (todo.length) return open('due', '🎒 Pick your school lunches', esc(todo.length + (todo.length === 1 ? ' day' : ' days') + ' to pick for ' + range + ' · pack or buy'));
+      const c = lunchNeeds(sun).per[me] || {};
+      return open('set', '🎒 Your lunches are set', esc([c.pack ? c.pack + ' pack' : '', c.buy ? c.buy + ' buy' : ''].filter(String).join(' · ') + ' · ' + range));
+    }
+    const left = kids.map((k) => ({ k: k, n: lunchTodo(k, sun).length })).filter((x) => x.n);
+    if (left.length) return open('due', '🎒 School lunches to pick', esc(left.map((x) => x.k + ' ' + x.n).join(' · ') + ' · ' + range));
+    const t = lunchNeeds(sun).tot;
+    return open('set', '🎒 Lunches set', esc([t.pack ? t.pack + ' pack' : '', t.buy ? t.buy + ' buy' : ''].filter(String).join(' · ') + ' · ' + range));
   }
   /* ---------- 🧺 Packed lunches → groceries (api 81; owner Dec 5: "more pack = more groceries") ----------
      Each kid keeps a short list of what goes in her packed lunch (Items lunch_for). The week's packed days times that
@@ -3048,7 +3076,7 @@
     // → Hearth sits on Next week (owner, Nov 7): you fill next week during this week, then send it.
     const canHearth = canSlots() && amParent();
     const hearthBtn = (week) => '<button class="btn btn-outline btn-sm" data-act="open-hearth" data-v="' + week + '">→ Hearth</button>';
-    let html = weekBtn();
+    let html = viewLunchBar() + weekBtn();
     html += viewMealRequests();
     html += viewHeroMeals(meals);
     html += '<section class="card"><div class="card-head"><span>THIS WEEK</span><span class="head-btns"><span class="sub">' + planned(w.thisWeek).length + ' of ' + w.thisWeek.length + (canSlots() ? ' days' : ' dinners') + '</span>' + (canHearth && !w.nextWeek.length ? hearthBtn('this') : '') + '</span></div>' +
@@ -4206,7 +4234,7 @@
 
   function viewAsk() {
     const deck = askDeck();
-    const top = viewScoreboard() + viewMadeButton() + viewApprovals() + viewHomeWaiting();
+    const top = viewLunchBar() + viewScoreboard() + viewMadeButton() + viewApprovals() + viewHomeWaiting();
     if (!deck.length) {
       const napping = myQuestions(true).length, nb = nextBack();
       const when = nb ? (nb.toDateString() === new Date().toDateString() ? 'at ' + nb.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'tomorrow') : '';
