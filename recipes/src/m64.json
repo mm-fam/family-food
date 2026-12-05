@@ -1,0 +1,44 @@
+{
+ "id": "m64",
+ "name": "🥐 Ham & Cheese Crescent Roll-Ups",
+ "kind": "snack",
+ "what": "Ham and Muenster rolled in crescent dough and baked golden.",
+ "minutes": 20,
+ "serves": "8 rolls",
+ "core": [
+  {
+   "name": "Refrigerated crescent rolls",
+   "out": "puff pastry squares"
+  },
+  {
+   "name": "Deli ham",
+   "out": "deli turkey",
+   "item": "i189"
+  },
+  {
+   "name": "Sliced Muenster",
+   "out": "any sliced cheese",
+   "item": "i269"
+  }
+ ],
+ "extras": "honey mustard for dipping",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Oven per the crescent can (usually 375°F)."
+  },
+  {
+   "text": "Unroll the dough and pull apart the triangles."
+  },
+  {
+   "text": "Lay a piece of ham and cheese on each, then roll from the wide end."
+  },
+  {
+   "text": "Bake on a pan.",
+   "time": "12 min"
+  }
+ ],
+ "key": "Keep the filling inside the edges so the cheese doesn't leak out.",
+ "done": "Puffed and golden brown.",
+ "plan_b": "Ham and cheese toasties in a pan.",
+ "draft": true
+}

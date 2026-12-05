@@ -1,0 +1,54 @@
+{
+ "id": "m56",
+ "name": "🍝 Spaghetti & Meatballs + Garlic Bread",
+ "kind": "dinner",
+ "what": "Homemade beef and pork meatballs simmered in marinara, over spaghetti.",
+ "minutes": 50,
+ "serves": "4–5",
+ "core": [
+  {
+   "name": "Ground beef + ground pork",
+   "out": "all beef",
+   "item": "i091"
+  },
+  {
+   "name": "Marinara",
+   "out": "any jar of sauce",
+   "item": "i168"
+  },
+  {
+   "name": "Spaghetti",
+   "out": "any pasta"
+  },
+  {
+   "name": "Garlic baguettes",
+   "out": "frozen garlic toast",
+   "item": "i366"
+  }
+ ],
+ "extras": "egg, bread crumbs, parmesan, fresh parsley",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Mix meat, an egg, a handful of bread crumbs, parmesan and salt. Roll into balls."
+  },
+  {
+   "text": "Brown the meatballs in a pan.",
+   "time": "8 min"
+  },
+  {
+   "text": "Pour in the sauce, cover and simmer.",
+   "time": "20 min"
+  },
+  {
+   "text": "Cook the spaghetti and bake the garlic bread while it simmers.",
+   "time": "12 min"
+  },
+  {
+   "text": "Serve the meatballs and sauce over the spaghetti."
+  }
+ ],
+ "key": "Mix the meat gently. Squeezing it makes hard meatballs.",
+ "done": "Cut one open: no pink in the middle.",
+ "plan_b": "Skip the balls: brown the meat loose and make meat sauce.",
+ "draft": true
+}

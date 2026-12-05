@@ -1,0 +1,54 @@
+{
+ "id": "m51",
+ "name": "🌮 Crunchwrap Taco Sliders",
+ "kind": "dinner",
+ "what": "Seasoned beef and cheese folded into small tortillas and crisped in a pan.",
+ "minutes": 30,
+ "serves": "4–5",
+ "core": [
+  {
+   "name": "Ground beef (1 lb)",
+   "out": "ground turkey",
+   "item": "i091"
+  },
+  {
+   "name": "Taco seasoning",
+   "out": "chili powder + cumin + salt",
+   "item": "i056"
+  },
+  {
+   "name": "Small tortillas",
+   "out": "flour tortillas cut to fit",
+   "item": "i075"
+  },
+  {
+   "name": "Mexican blend cheese",
+   "out": "any shredded cheese",
+   "item": "i039"
+  }
+ ],
+ "extras": "sour cream, salsa, lettuce, tortilla chips for crunch inside",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Brown the beef, drain, stir in the seasoning and a splash of water.",
+   "time": "10 min"
+  },
+  {
+   "text": "Spoon beef and cheese into the middle of each tortilla. Add a few crushed chips if you like."
+  },
+  {
+   "text": "Fold the edges in over the filling like a little package."
+  },
+  {
+   "text": "Cook folded side down in a hot oiled pan, then flip.",
+   "time": "6 min"
+  },
+  {
+   "text": "Cut in half and serve with the toppings."
+  }
+ ],
+ "key": "Fold side down first, so the heat seals it shut.",
+ "done": "Both sides crisp and golden, cheese melted.",
+ "plan_b": "Serve it as taco bowls: beef, cheese and toppings over chips.",
+ "draft": true
+}

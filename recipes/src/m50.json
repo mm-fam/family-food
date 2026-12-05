@@ -1,0 +1,53 @@
+{
+ "id": "m50",
+ "name": "🍞 French Toast Cream Cheese Roll-Ups",
+ "kind": "breakfast",
+ "what": "Flattened bread rolled around cream cheese, dipped in egg and fried golden.",
+ "minutes": 25,
+ "serves": "4 (2–3 rolls each)",
+ "core": [
+  {
+   "name": "Sandwich bread (8–10 slices)",
+   "out": "any soft bread",
+   "item": "i161"
+  },
+  {
+   "name": "Cream cheese",
+   "out": "Nutella or jam",
+   "item": "i104"
+  },
+  {
+   "name": "Eggs (2)",
+   "out": "no swap: make plain toast",
+   "item": "i093"
+  },
+  {
+   "name": "Milk (a splash)",
+   "out": "water",
+   "item": "i067"
+  }
+ ],
+ "extras": "cinnamon sugar, butter for the pan, syrup or berries",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Cut off the crusts and flatten each slice with a rolling pin or a cup."
+  },
+  {
+   "text": "Spread cream cheese on each slice and roll it up tight."
+  },
+  {
+   "text": "Whisk eggs, milk and a pinch of cinnamon in a shallow bowl."
+  },
+  {
+   "text": "Dip each roll, then cook in a buttered pan, turning, until golden all over.",
+   "time": "6 min"
+  },
+  {
+   "text": "Roll in cinnamon sugar while warm. Serve with syrup."
+  }
+ ],
+ "key": "Roll tight and put them in the pan seam side down so they stay closed.",
+ "done": "Golden brown on every side.",
+ "plan_b": "Make regular French toast with the same bread and spread the cream cheese on top.",
+ "draft": true
+}

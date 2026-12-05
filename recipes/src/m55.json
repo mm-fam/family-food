@@ -1,0 +1,54 @@
+{
+ "id": "m55",
+ "name": "🍤 Butter & Lemon Boiled Shrimp",
+ "kind": "dinner",
+ "what": "Quick-boiled shrimp tossed in lemon butter, over jasmine rice.",
+ "minutes": 25,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Raw peeled shrimp",
+   "out": "chicken pieces, cooked longer",
+   "item": "i400"
+  },
+  {
+   "name": "Butter",
+   "out": "olive oil",
+   "item": "i082"
+  },
+  {
+   "name": "Lemons",
+   "out": "a splash of bottled lemon juice",
+   "item": "i096"
+  },
+  {
+   "name": "Jasmine rice",
+   "out": "any rice",
+   "item": "i166"
+  }
+ ],
+ "extras": "garlic, parsley, Old Bay",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Start the rice.",
+   "time": "18 min"
+  },
+  {
+   "text": "Bring a pot of salted water to a boil."
+  },
+  {
+   "text": "Drop in the shrimp. Take them out as soon as they turn pink.",
+   "time": "2 min"
+  },
+  {
+   "text": "Melt butter with lemon juice (and garlic if you have it). Toss the shrimp in it."
+  },
+  {
+   "text": "Serve over rice with lemon wedges."
+  }
+ ],
+ "key": "Pull the shrimp the moment they curl and turn pink. Longer makes them rubbery.",
+ "done": "Pink all over and curled into a C.",
+ "plan_b": "Lemon butter pasta with the same sauce.",
+ "draft": true
+}

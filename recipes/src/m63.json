@@ -1,0 +1,45 @@
+{
+ "id": "m63",
+ "name": "🧇 Waffle Yogurt Tacos",
+ "kind": "breakfast",
+ "what": "Toasted waffles folded like tacos, filled with yogurt and strawberries.",
+ "minutes": 10,
+ "serves": "4 (2 each)",
+ "core": [
+  {
+   "name": "Frozen waffles",
+   "out": "pancakes",
+   "item": "i164"
+  },
+  {
+   "name": "Vanilla Greek yogurt",
+   "out": "any yogurt",
+   "item": "i005"
+  },
+  {
+   "name": "Strawberries",
+   "out": "blueberries or banana",
+   "item": "i095"
+  }
+ ],
+ "extras": "honey, mini chocolate chips",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Toast the waffles.",
+   "time": "3 min"
+  },
+  {
+   "text": "While warm, fold each one in half like a taco."
+  },
+  {
+   "text": "Fill with yogurt and sliced strawberries."
+  },
+  {
+   "text": "Drizzle honey or sprinkle chips on top."
+  }
+ ],
+ "key": "Fold them while warm, or they crack.",
+ "done": "Waffles crisp outside, filled to the edges.",
+ "plan_b": "Yogurt parfait with the waffle broken on top.",
+ "draft": true
+}

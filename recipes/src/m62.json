@@ -1,0 +1,55 @@
+{
+ "id": "m62",
+ "name": "🥣 Chicken Tortilla Soup",
+ "kind": "dinner",
+ "what": "Chicken, broth, tomatoes and veggies, simmered and topped with crunchy chips.",
+ "minutes": 50,
+ "serves": "5–6",
+ "core": [
+  {
+   "name": "Chicken breasts",
+   "out": "rotisserie chicken, shredded",
+   "item": "i156"
+  },
+  {
+   "name": "Chicken broth",
+   "out": "water + bouillon",
+   "item": "i111"
+  },
+  {
+   "name": "Canned diced tomatoes",
+   "out": "salsa",
+   "item": "i176"
+  },
+  {
+   "name": "Tortilla chips",
+   "out": "crushed crackers",
+   "item": "i163"
+  }
+ ],
+ "extras": "onions, peppers, carrots, celery, corn, black beans, cumin, lime, cheese, sour cream",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Soften chopped onion, carrots, celery and peppers in oil.",
+   "time": "8 min"
+  },
+  {
+   "text": "Add broth, tomatoes, cumin and the whole chicken breasts. Simmer.",
+   "time": "25 min"
+  },
+  {
+   "text": "Lift out the chicken, shred it with two forks, put it back."
+  },
+  {
+   "text": "Stir in corn and black beans. Heat through.",
+   "time": "5 min"
+  },
+  {
+   "text": "Top bowls with crushed chips, cheese and a squeeze of lime."
+  }
+ ],
+ "key": "Simmer the chicken whole, then shred it. It stays tender.",
+ "done": "Chicken shreds easily with a fork.",
+ "plan_b": "Use rotisserie chicken and cut the simmer to 10 minutes.",
+ "draft": true
+}

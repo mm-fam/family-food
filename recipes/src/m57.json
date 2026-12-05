@@ -1,0 +1,54 @@
+{
+ "id": "m57",
+ "name": "🍊 Orange Chicken & Rice",
+ "kind": "dinner",
+ "what": "Crispy chicken bites in a sticky orange marmalade sauce, over rice.",
+ "minutes": 40,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Chicken breasts",
+   "out": "chicken tenders",
+   "item": "i156"
+  },
+  {
+   "name": "Orange marmalade",
+   "out": "orange juice + brown sugar, cooked down",
+   "item": "i453"
+  },
+  {
+   "name": "Jasmine rice",
+   "out": "any rice",
+   "item": "i166"
+  },
+  {
+   "name": "Cornstarch",
+   "out": "flour",
+   "item": "i173"
+  }
+ ],
+ "extras": "soy sauce, garlic, ginger, green onions, broccoli",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Start the rice.",
+   "time": "18 min"
+  },
+  {
+   "text": "Cut chicken into bites, toss in cornstarch and a pinch of salt."
+  },
+  {
+   "text": "Cook in a hot oiled pan until golden, in batches.",
+   "time": "10 min"
+  },
+  {
+   "text": "Stir marmalade with a splash of soy sauce and garlic in the pan until bubbly. Toss the chicken in."
+  },
+  {
+   "text": "Serve over rice, green onions on top."
+  }
+ ],
+ "key": "Don't crowd the pan, or the chicken steams instead of crisping.",
+ "done": "Chicken white inside, sauce sticky and shiny.",
+ "plan_b": "Bake the chicken bites at 425°F for 20 minutes, then toss in the sauce.",
+ "draft": true
+}

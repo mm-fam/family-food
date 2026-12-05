@@ -1,0 +1,51 @@
+{
+ "id": "m65",
+ "name": "🍞 Overnight French Toast Casserole",
+ "kind": "breakfast",
+ "what": "Bread soaked overnight in eggs and milk, baked in the morning.",
+ "minutes": 60,
+ "serves": "6",
+ "early": "Night before: soak the bread in the egg mix in the dish, covered, in the fridge.",
+ "core": [
+  {
+   "name": "Bread (any)",
+   "out": "any bread or rolls",
+   "item": "i161"
+  },
+  {
+   "name": "Eggs (6)",
+   "out": "no swap: make toast",
+   "item": "i093"
+  },
+  {
+   "name": "Milk (2 cups)",
+   "out": "half milk, half cream",
+   "item": "i067"
+  },
+  {
+   "name": "Brown sugar + cinnamon",
+   "out": "white sugar",
+   "item": "i172"
+  }
+ ],
+ "extras": "vanilla, butter, syrup, berries",
+ "moves": [
+  {
+   "text": "Night before: tear the bread into a buttered 9×13 dish. Whisk eggs, milk, sugar, cinnamon and vanilla. Pour over. Cover and chill."
+  },
+  {
+   "text": "Morning: oven to 350°F. Take the dish out while it heats."
+  },
+  {
+   "text": "Bake uncovered.",
+   "time": "45 min"
+  },
+  {
+   "text": "Rest 5 minutes. Serve with syrup and berries."
+  }
+ ],
+ "key": "Push the bread down so every piece soaks.",
+ "done": "Puffed, golden, and a knife in the middle comes out clean.",
+ "plan_b": "Forgot to soak it? Make regular French toast.",
+ "draft": true
+}

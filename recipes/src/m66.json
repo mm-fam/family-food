@@ -1,0 +1,39 @@
+{
+ "id": "m66",
+ "name": "🍗 Baked Chicken Tenders + Salad",
+ "kind": "lunch",
+ "what": "Crispy baked frozen chicken tenders with a Caesar salad.",
+ "minutes": 25,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Frozen chicken tenders",
+   "out": "chicken nuggets"
+  },
+  {
+   "name": "Caesar salad kit",
+   "out": "any greens and dressing",
+   "item": "i295"
+  }
+ ],
+ "extras": "ranch or honey mustard for dipping",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Oven per the tenders bag."
+  },
+  {
+   "text": "Spread the tenders on a pan, not touching."
+  },
+  {
+   "text": "Bake, flipping halfway.",
+   "time": "18 min"
+  },
+  {
+   "text": "Toss the salad kit while they bake. Serve with dips."
+  }
+ ],
+ "key": "Space them out on the pan so they crisp.",
+ "done": "Golden and hot all the way through.",
+ "plan_b": "Chicken tender wraps with the salad inside.",
+ "draft": true
+}

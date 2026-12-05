@@ -518,6 +518,193 @@
    "draft": true,
    "early": ""
   },
+  "m50": {
+   "name": "🍞 French Toast Cream Cheese Roll-Ups",
+   "pdf": "recipes/m50.pdf",
+   "img": [
+    "recipes/img/m50-1.jpg"
+   ],
+   "serves": "4 (2–3 rolls each)",
+   "minutes": 25,
+   "draft": true,
+   "early": ""
+  },
+  "m51": {
+   "name": "🌮 Crunchwrap Taco Sliders",
+   "pdf": "recipes/m51.pdf",
+   "img": [
+    "recipes/img/m51-1.jpg"
+   ],
+   "serves": "4–5",
+   "minutes": 30,
+   "draft": true,
+   "early": ""
+  },
+  "m52": {
+   "name": "🫐 Chia Seed Power Bowls",
+   "pdf": "recipes/m52.pdf",
+   "img": [
+    "recipes/img/m52-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 10,
+   "draft": true,
+   "early": "Night before: stir the chia and coconut milk and chill."
+  },
+  "m53": {
+   "name": "🧀 Mac & Cheese Night",
+   "pdf": "recipes/m53.pdf",
+   "img": [
+    "recipes/img/m53-1.jpg"
+   ],
+   "serves": "4–5 (2 boxes)",
+   "minutes": 20,
+   "draft": true,
+   "early": ""
+  },
+  "m54": {
+   "name": "🍳 Turkish Eggs",
+   "pdf": "recipes/m54.pdf",
+   "img": [
+    "recipes/img/m54-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 20,
+   "draft": true,
+   "early": ""
+  },
+  "m55": {
+   "name": "🍤 Butter & Lemon Boiled Shrimp",
+   "pdf": "recipes/m55.pdf",
+   "img": [
+    "recipes/img/m55-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 25,
+   "draft": true,
+   "early": ""
+  },
+  "m56": {
+   "name": "🍝 Spaghetti & Meatballs + Garlic Bread",
+   "pdf": "recipes/m56.pdf",
+   "img": [
+    "recipes/img/m56-1.jpg"
+   ],
+   "serves": "4–5",
+   "minutes": 50,
+   "draft": true,
+   "early": ""
+  },
+  "m57": {
+   "name": "🍊 Orange Chicken & Rice",
+   "pdf": "recipes/m57.pdf",
+   "img": [
+    "recipes/img/m57-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 40,
+   "draft": true,
+   "early": ""
+  },
+  "m58": {
+   "name": "🍄 Mushroom Ravioli + Veggie",
+   "pdf": "recipes/m58.pdf",
+   "img": [
+    "recipes/img/m58-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 20,
+   "draft": true,
+   "early": ""
+  },
+  "m59": {
+   "name": "🍝 Bleu Box Lasagna",
+   "pdf": "recipes/m59.pdf",
+   "img": [
+    "recipes/img/m59-1.jpg"
+   ],
+   "serves": "see the Bleu Box label",
+   "minutes": 45,
+   "draft": true,
+   "early": ""
+  },
+  "m60": {
+   "name": "🍆 Bleu Box Ratatouille",
+   "pdf": "recipes/m60.pdf",
+   "img": [
+    "recipes/img/m60-1.jpg"
+   ],
+   "serves": "see the Bleu Box label",
+   "minutes": 45,
+   "draft": true,
+   "early": ""
+  },
+  "m61": {
+   "name": "🎃 Bleu Box Pumpkin Bread",
+   "pdf": "recipes/m61.pdf",
+   "img": [
+    "recipes/img/m61-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 10,
+   "draft": true,
+   "early": ""
+  },
+  "m62": {
+   "name": "🥣 Chicken Tortilla Soup",
+   "pdf": "recipes/m62.pdf",
+   "img": [
+    "recipes/img/m62-1.jpg"
+   ],
+   "serves": "5–6",
+   "minutes": 50,
+   "draft": true,
+   "early": ""
+  },
+  "m63": {
+   "name": "🧇 Waffle Yogurt Tacos",
+   "pdf": "recipes/m63.pdf",
+   "img": [
+    "recipes/img/m63-1.jpg"
+   ],
+   "serves": "4 (2 each)",
+   "minutes": 10,
+   "draft": true,
+   "early": ""
+  },
+  "m64": {
+   "name": "🥐 Ham & Cheese Crescent Roll-Ups",
+   "pdf": "recipes/m64.pdf",
+   "img": [
+    "recipes/img/m64-1.jpg"
+   ],
+   "serves": "8 rolls",
+   "minutes": 20,
+   "draft": true,
+   "early": ""
+  },
+  "m65": {
+   "name": "🍞 Overnight French Toast Casserole",
+   "pdf": "recipes/m65.pdf",
+   "img": [
+    "recipes/img/m65-1.jpg"
+   ],
+   "serves": "6",
+   "minutes": 60,
+   "draft": true,
+   "early": "Night before: soak the bread in the egg mix in the dish, covered, in the fridge."
+  },
+  "m66": {
+   "name": "🍗 Baked Chicken Tenders + Salad",
+   "pdf": "recipes/m66.pdf",
+   "img": [
+    "recipes/img/m66-1.jpg"
+   ],
+   "serves": "4",
+   "minutes": 25,
+   "draft": true,
+   "early": ""
+  },
   "m67": {
    "name": "🍌 Banana Pudding",
    "pdf": "recipes/m67.pdf",

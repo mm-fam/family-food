@@ -1,0 +1,50 @@
+{
+ "id": "m58",
+ "name": "🍄 Mushroom Ravioli + Veggie",
+ "kind": "dinner",
+ "what": "Fresh mushroom ravioli in butter and parmesan, with a Caesar salad.",
+ "minutes": 20,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Fresh mushroom ravioli",
+   "out": "any fresh ravioli or tortellini",
+   "item": "i421"
+  },
+  {
+   "name": "Caesar salad kit",
+   "out": "any greens and dressing",
+   "item": "i295"
+  },
+  {
+   "name": "Butter",
+   "out": "olive oil",
+   "item": "i082"
+  },
+  {
+   "name": "Grated parmesan",
+   "out": "any cheese",
+   "item": "i100"
+  }
+ ],
+ "extras": "garlic, black pepper, a squeeze of lemon",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Bring a big pot of salted water to a gentle boil."
+  },
+  {
+   "text": "Toss the salad kit in a bowl."
+  },
+  {
+   "text": "Cook the ravioli.",
+   "time": "4 min"
+  },
+  {
+   "text": "Lift them out and toss with melted butter and parmesan."
+  }
+ ],
+ "key": "Gentle boil only. A hard boil splits fresh ravioli.",
+ "done": "They float and the edges are soft.",
+ "plan_b": "Buttered pasta with parmesan and the same salad.",
+ "draft": true
+}

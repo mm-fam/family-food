@@ -1,0 +1,36 @@
+{
+ "id": "m61",
+ "name": "🎃 Bleu Box Pumpkin Bread",
+ "kind": "breakfast",
+ "what": "Bleu Box's pumpkin bread, warmed and buttered.",
+ "minutes": 10,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Bleu Box pumpkin bread",
+   "out": "toast or English muffins"
+  },
+  {
+   "name": "Butter",
+   "out": "cream cheese",
+   "item": "i082"
+  }
+ ],
+ "extras": "fruit, yogurt on the side",
+ "moves": [
+  {
+   "text": "Slice the bread."
+  },
+  {
+   "text": "Warm the slices in the toaster oven or microwave.",
+   "time": "2 min"
+  },
+  {
+   "text": "Butter and serve with fruit."
+  }
+ ],
+ "key": "Warm it gently; it burns fast.",
+ "done": "Warm all the way through.",
+ "plan_b": "Toast with butter and cinnamon sugar.",
+ "draft": true
+}

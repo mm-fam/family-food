@@ -1,0 +1,53 @@
+{
+ "id": "m54",
+ "name": "🍳 Turkish Eggs",
+ "kind": "breakfast",
+ "what": "Soft poached eggs on garlicky yogurt with warm spiced butter.",
+ "minutes": 20,
+ "serves": "4",
+ "core": [
+  {
+   "name": "Eggs (8)",
+   "out": "no swap: make scrambled eggs on the yogurt",
+   "item": "i093"
+  },
+  {
+   "name": "Plain Greek yogurt",
+   "out": "sour cream",
+   "item": "i004"
+  },
+  {
+   "name": "Butter",
+   "out": "olive oil",
+   "item": "i082"
+  },
+  {
+   "name": "Garlic (1 clove)",
+   "out": "a pinch of garlic powder",
+   "item": "i153"
+  }
+ ],
+ "extras": "chili flakes, fresh dill, bread for dipping",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Stir grated garlic and a pinch of salt into the yogurt. Spread on plates."
+  },
+  {
+   "text": "Bring a pan of water to a gentle simmer. Slide the eggs in one at a time.",
+   "time": "4 min"
+  },
+  {
+   "text": "Melt butter with chili flakes until it sizzles."
+  },
+  {
+   "text": "Lift the eggs onto the yogurt, spoon the butter over, top with dill."
+  },
+  {
+   "text": "Serve with bread to dip."
+  }
+ ],
+ "key": "Gentle simmer, not a boil, or the eggs fall apart.",
+ "done": "Whites set, yolks still soft when you poke them.",
+ "plan_b": "Fried eggs on the yogurt work too.",
+ "draft": true
+}

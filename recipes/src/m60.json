@@ -1,0 +1,33 @@
+{
+ "id": "m60",
+ "name": "🍆 Bleu Box Ratatouille",
+ "kind": "dinner",
+ "what": "Bleu Box's ready-made ratatouille. Just heat and serve.",
+ "minutes": 45,
+ "serves": "see the Bleu Box label",
+ "core": [
+  {
+   "name": "Bleu Box Ratatouille",
+   "out": "any other dinner from the freezer"
+  }
+ ],
+ "extras": "a salad, bread",
+ "moves": [
+  {
+   "text": "Pull it out of the fridge and read the label for the time and temperature."
+  },
+  {
+   "text": "Oven per the label, covered with foil."
+  },
+  {
+   "text": "Take the foil off for the last 10 minutes."
+  },
+  {
+   "text": "Let it rest 5 minutes, then serve."
+  }
+ ],
+ "key": "Follow the Bleu Box label; times change dish to dish.",
+ "done": "Hot in the very middle (check with a knife).",
+ "plan_b": "Pasta with marinara.",
+ "draft": true
+}

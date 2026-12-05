@@ -1,0 +1,40 @@
+{
+ "id": "m53",
+ "name": "🧀 Mac & Cheese Night",
+ "kind": "dinner",
+ "what": "Velveeta shells and cheese, a little dressed up.",
+ "minutes": 20,
+ "serves": "4–5 (2 boxes)",
+ "core": [
+  {
+   "name": "Velveeta Shells & Cheese (2 boxes)",
+   "out": "any boxed mac and cheese",
+   "item": "i448"
+  },
+  {
+   "name": "Milk (a splash)",
+   "out": "a little butter",
+   "item": "i067"
+  }
+ ],
+ "extras": "frozen peas or broccoli, shredded cheddar on top, hot dogs cut up",
+ "moves": [
+  {
+   "text": "Pull the must-haves onto the counter. Boil a big pot of salted water."
+  },
+  {
+   "text": "Cook the shells.",
+   "time": "10 min"
+  },
+  {
+   "text": "Drain, put back in the pot, stir in the cheese sauce and a splash of milk."
+  },
+  {
+   "text": "Stir in any extras and serve hot."
+  }
+ ],
+ "key": "Don't overcook the shells; they keep softening in the sauce.",
+ "done": "Shells tender, sauce smooth and glossy.",
+ "plan_b": "Buttered noodles with parmesan.",
+ "draft": true
+}

@@ -1,0 +1,49 @@
+{
+ "id": "m52",
+ "name": "🫐 Chia Seed Power Bowls",
+ "kind": "breakfast",
+ "what": "Chia pudding made the night before, topped with fruit and crunch.",
+ "minutes": 10,
+ "serves": "4",
+ "early": "Night before: stir the chia and coconut milk and chill.",
+ "core": [
+  {
+   "name": "Chia seeds (½ cup)",
+   "out": "overnight oats instead"
+  },
+  {
+   "name": "Coconut milk",
+   "out": "any milk",
+   "item": "i433"
+  },
+  {
+   "name": "Bananas",
+   "out": "any fruit",
+   "item": "i001"
+  },
+  {
+   "name": "Blueberries",
+   "out": "strawberries",
+   "item": "i017"
+  }
+ ],
+ "extras": "granola, honey, a little vanilla",
+ "moves": [
+  {
+   "text": "Night before: stir chia, coconut milk and a little honey in a jar. Stir again after 5 minutes. Chill."
+  },
+  {
+   "text": "Morning: stir it up. Add a splash of milk if it's too thick."
+  },
+  {
+   "text": "Spoon into bowls."
+  },
+  {
+   "text": "Top with sliced banana, blueberries and granola."
+  }
+ ],
+ "key": "Stir twice at the start or the chia clumps.",
+ "done": "Thick like pudding, no watery layer.",
+ "plan_b": "Forgot the night before? Yogurt bowls with the same toppings.",
+ "draft": true
+}
