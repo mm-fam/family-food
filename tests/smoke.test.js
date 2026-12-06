@@ -1091,3 +1091,14 @@ test('⭐ made: meals from ideas and notes, kid picks on the plan, heard lines (
   assert.strictEqual(s.made.Kim.picks[0].meal_id, 'm03');
   assert.strictEqual(s.made.Kim.heard[0].text, '🧀 String cheese went on the List for your snacks.');
 });
+
+test('stores_ok passes blocked through (api 82); anything else that is not ok reads out', () => {
+  const b = fresh();
+  const s = rows(b, 'Settings');
+  const i = s.findIndex((r) => r[0] === 'stores_ok');
+  if (i >= 0) s[i][1] = 'GE=ok;WF=blocked;TGT=out;AMZ=blocked;XX=ok;GE2=what';
+  else s.push(['stores_ok', 'GE=ok;WF=blocked;TGT=out;AMZ=blocked;XX=ok']);
+  const r = b.call({ action: 'state', pass: PASS, by: 'Pat' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.deepStrictEqual(r.state.settings.stores_ok, { GE: 'ok', WF: 'blocked', TGT: 'out', AMZ: 'blocked' });
+});

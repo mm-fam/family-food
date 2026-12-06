@@ -1210,3 +1210,8 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .gp-sec .sheet-actions, .gp-sec .note { padding: 0 14px; }
 .gp-foot { text-align: center; font-size: 14px; color: var(--muted); padding: 4px 0 16px; }
 .gp-x { min-width: 36px; padding-left: 0; padding-right: 0; color: var(--muted); }
+
+/* api 82: a store Claude in Chrome can't open (amazon.com since Dec 1) */
+.cdot.cd-blocked { background: #9AA0A6; }
+.cart-status.st-blocked { color: var(--muted, #6B6F76); }
+.blocked-note { color: var(--muted, #6B6F76); }

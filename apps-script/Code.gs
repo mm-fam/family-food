@@ -496,7 +496,10 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      confirm sufficient lists (more pack = more groceries)") Items `lunch_for` ("Gianna;Cecilia"): what goes in each
 //      kid's packed lunch. lunchKit {who, item_id, on}: a kid edits only her own lunch, a parent anyone's. The app's
 //      Set the week lunch step multiplies it by the week's packed days.
-const API_VERSION = 81;
+// 82 = (owner, Dec 5) Settings stores_ok can say `blocked` (WF=blocked;AMZ=blocked): Claude in Chrome refuses the
+//      store's site ("not allowed due to safety restrictions", amazon.com since Dec 1). state.settings.stores_ok passes
+//      it through; the app greys that store's buttons. The cart runner tests the site once a day and clears it.
+const API_VERSION = 82;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -3828,12 +3831,12 @@ function cartRemove(req) {
 // api 24: what the cart watcher asks every minute. Read-only and small; no full state.
 function scriptProp(k) { try { return String(PropertiesService.getScriptProperties().getProperty(k) || ''); } catch (e) { return ''; } }
 
-// Settings stores_ok "GE=ok;WF=out" → {GE: 'ok', WF: 'out'} (api 42).
+// Settings stores_ok "GE=ok;WF=out;AMZ=blocked" → {GE: 'ok', WF: 'out', AMZ: 'blocked'} (api 42; blocked api 82).
 function storesOk(v) {
   const out = {};
   String(v || '').split(/[;,]/).forEach((p) => {
     const m = p.trim().match(/^([A-Za-z]+)\s*=\s*([a-z]+)/);
-    if (m && JOB_STORES.indexOf(m[1].toUpperCase()) >= 0) out[m[1].toUpperCase()] = m[2] === 'ok' ? 'ok' : 'out';
+    if (m && JOB_STORES.indexOf(m[1].toUpperCase()) >= 0) out[m[1].toUpperCase()] = m[2] === 'ok' ? 'ok' : m[2] === 'blocked' ? 'blocked' : 'out';
   });
   return out;
 }

@@ -2554,6 +2554,7 @@
     const last = jobs().find((j) => j.store === code && (j.status === 'done' || j.status === 'failed'));
     if (open.some((j) => j.status === 'running')) return { cls: 'run', text: '🔄 Updating now' };
     if (si.out.indexOf(code) >= 0 && !open.length) return { cls: 'fail', text: 'Signed out on the laptop' };
+    if (isBlocked(code)) return { cls: 'blocked', text: '🚫 Blocked for Claude right now · order on the site' };
     const todo = [];
     if (r.going.length) todo.push(r.going.length + ' to add');
     if (r.leaving.length) todo.push(r.leaving.length + ' to take out');
@@ -2651,12 +2652,14 @@
       (done && done.result ? '<div class="cart-sub">Last update ' + esc(fmtWhen(done.finished_at || done.at)) + ': ' + esc(done.result) + '</div>' : '');
     if (!kid) {
       html += cheaperNote(code);
-      html += '<div class="job-btns">' + (ready.length ? '<button class="btn btn-primary" data-act="push-store" data-store="' + code + '">Put ' + ready.length + ' from the List in…</button>' : '') +
+      html += '<div class="job-btns">' + (ready.length && !isBlocked(code) ? '<button class="btn btn-primary" data-act="push-store" data-store="' + code + '">Put ' + ready.length + ' from the List in…</button>' : '') +
         '</div>';
       // Per-store buttons back (owner, Dec 5: "we do need that… how much troubleshooting there would be"). Try again =
       // a build for just this store's waiting / couldn't-add lines (never a full fill from the List). Re-read = a check:
       // the store cart is the gold source, so lines added on the store's own site come back to Poppy.
-      if (amParent()) {
+      if (amParent() && isBlocked(code)) {
+        html += '<p class="note blocked-note">' + esc(BLOCKED_TEXT) + '</p>';
+      } else if (amParent()) {
         const retry = r.failed.length + r.going.length + r.leaving.length;
         const busyBuild = openJobs(code).some((j) => j.kind === 'build');
         html += '<div class="job-btns">' +
@@ -4548,8 +4551,12 @@
     const open = signinJobs().find((j) => JOB_OPEN.indexOf(j.status) >= 0);
     const fresh = checked && (Date.now() - new Date(checked.replace(' ', 'T')).getTime()) < 2 * 86400000;
     const out = CART_STORES.filter((k) => ok[k] === 'out');
-    return { ok: ok, checked: checked, open: open, fresh: fresh, out: fresh ? out : [] };
+    // api 82: Claude in Chrome refuses the store's site (amazon.com since Dec 1). The runner re-tests it every day.
+    const blocked = CART_STORES.filter((k) => ok[k] === 'blocked');
+    return { ok: ok, checked: checked, open: open, fresh: fresh, out: fresh ? out : [], blocked: fresh ? blocked : [] };
   }
+  const isBlocked = (code) => Number(D().api || 0) >= 82 && signinState().blocked.indexOf(code) >= 0;
+  const BLOCKED_TEXT = '🚫 Claude can’t open Amazon right now. Order this one on the site; Poppy checks every day and picks it back up.';
   function viewSignins() {
     if (Number(D().api || 0) < 42) return '';
     const s = signinState();
