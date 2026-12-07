@@ -496,10 +496,14 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      confirm sufficient lists (more pack = more groceries)") Items `lunch_for` ("Gianna;Cecilia"): what goes in each
 //      kid's packed lunch. lunchKit {who, item_id, on}: a kid edits only her own lunch, a parent anyone's. The app's
 //      Set the week lunch step multiplies it by the week's packed days.
+// 83 = (Joni's ideas, Dec 7) A little / Out on the item screen puts the item on the List (a kid's becomes a request;
+//      Drop, delivery and items already on the List are left alone; stockLog returns `added`). 🔓 Opened today:
+//      stockLog level `opened` with expires = today + Items `open_days` (new column; itemSave accepts it); Use soon
+//      counts an opened item from that day, shows it even while more is on the List, and marks the row `opened`.
 // 82 = (owner, Dec 5) Settings stores_ok can say `blocked` (WF=blocked;AMZ=blocked): Claude in Chrome refuses the
 //      store's site ("not allowed due to safety restrictions", amazon.com since Dec 1). state.settings.stores_ok passes
 //      it through; the app greys that store's buttons. The cart runner tests the site once a day and clears it.
-const API_VERSION = 82;
+const API_VERSION = 83;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -868,6 +872,7 @@ function buildState() {
       // day doesn't knock that Plenty down (bread was marked Plenty, Still good made it Some, the must-have came back).
       const prev = s.item_id && stockLatest[s.item_id], sd = String(s.at).slice(0, 10);
       const keepPlenty = prev && prev.level === 'plenty' && prev.at === sd && String(s.source) === 'usesoon' && lvl === 'some';
+      if (lvl === 'opened') return; // api 83: opening one says nothing about how much is left
       if (s.item_id && !keepPlenty) stockLatest[s.item_id] = { level: String(s.level), at: sd, who: s.who || '' };
       const fresh = s.at && daysBetween(String(s.at).slice(0, 10), today) <= 7;
       if (s.item_id && fresh && (lvl === 'plenty' || lvl === 'some' || Number(lvl) > 0)) stocked[s.item_id] = true;
@@ -1650,7 +1655,7 @@ function saveItem(req) {
   }
   const item = readTab(TABS.items).find((it) => it.id === req.id);
   if (!item) throw new Error('Item not found');
-  const allowed = ['name', 'store', 'group', 'brand_size', 'ok_swap', 'status', 'notes', 'store_only', 'shelf_days', 'open_to_try', 'best_price', 'sold_by', 'mini_fridge', 'pantry', 'kind', 'must_have'];
+  const allowed = ['name', 'store', 'group', 'brand_size', 'ok_swap', 'status', 'notes', 'store_only', 'shelf_days', 'open_to_try', 'best_price', 'sold_by', 'mini_fridge', 'pantry', 'kind', 'must_have', 'open_days'];
   const f = {};
   allowed.forEach((k) => req.fields && req.fields[k] !== undefined && (f[k] = req.fields[k]));
   // api 45: sold by the pound (List qty in lb, ½ lb steps) or each (blank).
@@ -1676,6 +1681,12 @@ function saveItem(req) {
     const n = parseInt(f.shelf_days, 10);
     f.shelf_days = n > 0 && n <= 365 ? n : '';
     ensureColumn(TABS.items, 'shelf_days');
+  }
+  // api 83: about how many days it stays good once opened (Fairlife, cream cheese tubs).
+  if (f.open_days !== undefined) {
+    const n = parseInt(f.open_days, 10);
+    f.open_days = n > 0 && n <= 365 ? n : '';
+    ensureColumn(TABS.items, 'open_days');
   }
   setFields(TABS.items, item._row, f);
   return { id: item.id };
@@ -3361,10 +3372,31 @@ function stockLogAction(req) {
     logStock({ item_id: req.item_id, level: 'waste', who: req.by, source: 'tossed' });
     return { item_id: req.item_id, level: 'waste' };
   }
+  // api 83 (Joni, Dec 6): "🔓 Opened today". Logged as level opened; with Items open_days the Stock row carries
+  // expires = today + open_days, so Use soon counts from the day it was opened.
+  if (String(req.level || '').toLowerCase() === 'opened') {
+    const it = readTab(TABS.items).find((i) => i.id === req.item_id);
+    if (!it) throw new Error('Missing item');
+    const days = parseInt(it.open_days, 10);
+    const expires = days > 0 ? addDays(isoDate(new Date()), days) : '';
+    logStock({ item_id: it.id, level: 'opened', expires: expires, who: req.by, source: 'opened' });
+    return { item_id: it.id, level: 'opened', expires: expires };
+  }
   const level = cleanLevel(req.level);
   if (!req.item_id || !level) throw new Error('Missing item or amount');
   logStock({ item_id: req.item_id, level: level, who: req.by, source: req.list_id ? 'list' : 'shop', list_id: req.list_id || '' });
-  return { item_id: req.item_id, level: level };
+  const out = { item_id: req.item_id, level: level };
+  // api 83 (Joni, Dec 7: paper plates ran out though she'd marked them low on Nov 19): A little or Out from the item
+  // screen puts the item on the List (a kid's becomes a request). Missions already did this; the item screen didn't.
+  if ((level === 'low' || level === 'out') && !req.list_id) {
+    const it = readTab(TABS.items).find((i) => i.id === req.item_id);
+    const active = readTab(TABS.list).some((r) => r.item_id === req.item_id && ACTIVE.indexOf(r.status) >= 0);
+    if (it && it.status !== 'Drop' && !active && !isDeliveryItem(it)) {
+      const res = addToList({ item_id: it.id, by: req.by, _noPoints: true, note: (level === 'low' ? 'A little left' : 'Out') + ' at home (' + (req.by || '?') + ')' });
+      if (res && res.id) out.added = res.id;
+    }
+  }
+  return out;
 }
 
 function requestOrder(req) {
@@ -3394,23 +3426,33 @@ function useSoonList(today, items, list, stockRows, onList) {
   const out = [];
   items.forEach((it) => {
     const shelf = parseInt(it.shelf_days, 10);
-    if (!(shelf > 0) || it.status === 'Drop' || onList[it.id]) return;
+    if (it.status === 'Drop') return;
+    const rows = byItem[it.id] || [];
+    // api 83: an "Opened" sighting (with open_days) counts from the day it was opened, even with no shelf_days,
+    // and even while more of it is on the List (the open one is still in the fridge).
     let bought = it.last_bought ? dayOf(it.last_bought) : '';
     if (boughtOn[it.id] && boughtOn[it.id] > bought) bought = boughtOn[it.id];
+    let opened = '';
+    rows.forEach((s) => { if (String(s.level).toLowerCase() === 'opened' && s.expires) { const d = dayOf(s.at); if (d > opened && (!bought || d >= bought)) opened = d; } });
+    if (!(shelf > 0) && !opened) return;
+    if (onList[it.id] && !opened) return;
+    if (opened) bought = opened; // what's open now is what matters
     if (!bought) return;
-    let useBy = addDays(bought, shelf);
+    let useBy = shelf > 0 ? addDays(bought, shelf) : '';
     let gone = false;
-    (byItem[it.id] || []).forEach((s) => {
+    rows.forEach((s) => {
       const at = dayOf(s.at), lvl = String(s.level).toLowerCase(), mine = String(s.source) === 'usesoon';
       // Used up / tossed after we bought it (a use-soon tap on the buying day counts too).
       if ((lvl === 'out' || lvl === 'waste') && (at > bought || (mine && at >= bought))) gone = true;
       const exp = s.expires ? dayOf(s.expires) : '';
-      if (exp && at >= bought && /^\d{4}-\d\d-\d\d$/.test(exp)) useBy = exp; // Still good / a printed date: the newest wins
+      if (exp && at >= bought && /^\d{4}-\d\d-\d\d$/.test(exp)) useBy = exp; // Opened / Still good / a printed date: the newest wins
     });
-    if (gone) return;
+    if (gone || !useBy) return;
     const left = daysBetween(today, useBy);
     if (left > USE_SOON_AHEAD || left < -USE_SOON_DROP) return;
-    out.push({ item_id: it.id, name: it.name, group: it.group || '', bought: bought, use_by: useBy, left: left });
+    const row = { item_id: it.id, name: it.name, group: it.group || '', bought: bought, use_by: useBy, left: left };
+    if (opened && opened === bought) row.opened = opened;
+    out.push(row);
   });
   return out.sort((a, b) => a.left - b.left || (a.name < b.name ? -1 : 1));
 }

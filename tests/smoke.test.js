@@ -1023,7 +1023,7 @@ test('💭 Still love it? after 2 head-to-head losses, once; the answer is the n
   assert.strictEqual(a.ok, true, a.error);
   assert.strictEqual(a.state.mealStats.m03.voters.Kim, '😐');
   g.daily();
-  assert.ok(!g.open('Kim').some((o) => /^💭/.test(o.detail)), 'not asked again');
+  assert.ok(!g.open('Kim').some((o) => /^💭.*Still love it\?/.test(o.detail)), 'not asked again'); // Mondays also bring a 💭 Pick a meal reminder
 });
 
 test('eating style: mild_only flags buffalo, less_meat flags meat (not shrimp); no head-to-heads with them (api 76)', () => {
@@ -1101,4 +1101,50 @@ test('stores_ok passes blocked through (api 82); anything else that is not ok re
   const r = b.call({ action: 'state', pass: PASS, by: 'Pat' });
   assert.strictEqual(r.ok, true, r.error);
   assert.deepStrictEqual(r.state.settings.stores_ok, { GE: 'ok', WF: 'blocked', TGT: 'out', AMZ: 'blocked' });
+});
+
+// Dec 7 (api 83): Joni's ideas.
+test('api 83: A little / Out from the item screen puts it on the List; a kid\'s is a request', () => {
+  const b = fresh();
+  let r = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i004', level: 'low' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.ok(r.result.added, 'added');
+  const row = r.state.list.find((x) => x.item_id === 'i004');
+  assert.strictEqual(row.status, 'needed');
+  assert.match(row.note, /A little left at home \(Pat\)/);
+  // again: no second row
+  r = b.call({ action: 'stockLog', pass: PASS, by: 'Sam', item_id: 'i004', level: 'out' });
+  assert.ok(!r.result.added);
+  assert.strictEqual(r.state.list.filter((x) => x.item_id === 'i004').length, 1);
+  // a kid: request
+  r = b.call({ action: 'stockLog', pass: PASS, by: 'Kim', item_id: 'i006', level: 'out' });
+  assert.strictEqual(r.state.list.find((x) => x.item_id === 'i006').status, 'requested');
+  // plenty adds nothing
+  r = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i003', level: 'plenty' });
+  assert.ok(!r.state.list.some((x) => x.item_id === 'i003'));
+});
+
+test('api 83: Opened today counts Use soon from the day it was opened', () => {
+  const b = fresh();
+  let r = b.call({ action: 'itemSave', pass: PASS, by: 'Pat', id: 'i002', fields: { open_days: '1' } });
+  assert.strictEqual(r.ok, true, r.error);
+  r = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i002', level: 'opened' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.ok(r.result.expires);
+  const u = r.state.useSoon.find((x) => x.item_id === 'i002');
+  assert.ok(u, JSON.stringify(r.state.useSoon));
+  assert.strictEqual(u.left, 1);
+  assert.ok(u.opened);
+  // opening doesn't change "how much is at home"
+  assert.ok(!r.state.stock.i002 || r.state.stock.i002.level !== 'opened');
+  // more on the List: the open one still shows
+  r = b.call({ action: 'add', pass: PASS, by: 'Pat', item_id: 'i002' });
+  assert.ok(r.state.useSoon.some((x) => x.item_id === 'i002'));
+  // used it up: gone
+  r = b.call({ action: 'useSoon', pass: PASS, by: 'Pat', item_id: 'i002', what: 'used' });
+  assert.ok(!r.state.useSoon.some((x) => x.item_id === 'i002'));
+  // no open_days: logged, no Use soon row
+  r = b.call({ action: 'stockLog', pass: PASS, by: 'Pat', item_id: 'i005', level: 'opened' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.ok(!r.state.useSoon.some((x) => x.item_id === 'i005'));
 });

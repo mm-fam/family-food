@@ -1622,6 +1622,10 @@
   /* ---------- use soon (api 22) ---------- */
   // Perishables near their last good day (bought date + Items shelf_days). Used it / Tossed / Still good.
   const canUseSoon = () => Number(D().api || 0) >= 22;
+  // api 83 (Joni, Dec 6): 🔓 Opened today + Items open_days; A little / Out on the item screen puts it on the List.
+  const canOpened = () => Number(D().api || 0) >= 83;
+  const NON_FOOD = ['Personal care', 'Household', 'Paper & cleaning'];
+  const canOpen = (it) => canOpened() && it && NON_FOOD.indexOf(it.group) < 0 && !isDelivery(it.store);
   // api 29: Items open_to_try ("we'd try something else": the price pass looks up alternatives, offered as `try` cards).
   const canTry = () => Number(D().api || 0) >= 29;
   // api 40 (Nov 4, owner): "any store, best price" items (Items best_price = Y).
@@ -1919,7 +1923,7 @@
     return rows.map((x) => {
       const past = x.left < 0;
       return '<div class="us-row' + (past ? ' past' : '') + '"><button class="row-main" data-act="open-item" data-id="' + esc(x.item_id) + '"><span class="row-name">' + esc(x.name) + '</span>' +
-        '<span class="row-meta">' + esc(useSoonWhen(x)) + ' · bought ' + esc(daysAgo(x.bought)) + '</span></button>' +
+        '<span class="row-meta">' + esc(useSoonWhen(x)) + (x.opened ? ' · opened ' : ' · bought ') + esc(daysAgo(x.bought)) + '</span></button>' +
         '<div class="us-btns"><button class="btn btn-outline btn-sm" data-act="use-soon" data-id="' + esc(x.item_id) + '" data-what="used">Used it</button>' +
         '<button class="btn btn-outline btn-sm" data-act="use-soon" data-id="' + esc(x.item_id) + '" data-what="tossed">Tossed</button>' +
         '<button class="btn btn-plain btn-sm" data-act="use-soon" data-id="' + esc(x.item_id) + '" data-what="good">Still good</button></div></div>';
@@ -2170,7 +2174,7 @@
     const it = itemById(itemId);
     S.sheet = {
       type: 'item', item_id: itemId || '', row_id: rowId || '', name: (it && it.name) || name || '', level: '', count: 1, details: false, info: null,
-      d: it ? Object.assign({ store: it.store || 'Either', ok_swap: it.ok_swap || '', status: it.status || '', brand_size: it.brand_size || '', notes: it.notes || '', group: it.group || 'Other' }, canV9() ? { store_only: /^y/i.test(String(it.store_only || '')) ? 'Y' : '' } : {}, canUseSoon() ? { shelf_days: it.shelf_days ? String(it.shelf_days) : '' } : {}, canTry() ? { open_to_try: /^y/i.test(String(it.open_to_try || '')) ? 'Y' : '' } : {}, canBest() ? { best_price: isBest(it) ? 'Y' : '' } : {}, canFridge() ? { mini_fridge: isFridge(it.id) ? 'Y' : '' } : {}, canPantry() ? { pantry: isPantry(it.id) ? 'Y' : '' } : {}, canMustHave() ? { must_have: isMustHave(it) ? 'Y' : '' } : {}, canV45() ? { sold_by: it.sold_by === 'lb' ? 'lb' : '', spoken: String(it.aliases || '').split(';').map((x) => x.trim()).filter((x) => /[a-z]/.test(x)).join(', ') } : {}) : null,
+      d: it ? Object.assign({ store: it.store || 'Either', ok_swap: it.ok_swap || '', status: it.status || '', brand_size: it.brand_size || '', notes: it.notes || '', group: it.group || 'Other' }, canV9() ? { store_only: /^y/i.test(String(it.store_only || '')) ? 'Y' : '' } : {}, canUseSoon() ? { shelf_days: it.shelf_days ? String(it.shelf_days) : '' } : {}, canOpened() ? { open_days: it.open_days ? String(it.open_days) : '' } : {}, canTry() ? { open_to_try: /^y/i.test(String(it.open_to_try || '')) ? 'Y' : '' } : {}, canBest() ? { best_price: isBest(it) ? 'Y' : '' } : {}, canFridge() ? { mini_fridge: isFridge(it.id) ? 'Y' : '' } : {}, canPantry() ? { pantry: isPantry(it.id) ? 'Y' : '' } : {}, canMustHave() ? { must_have: isMustHave(it) ? 'Y' : '' } : {}, canV45() ? { sold_by: it.sold_by === 'lb' ? 'lb' : '', spoken: String(it.aliases || '').split(';').map((x) => x.trim()).filter((x) => /[a-z]/.test(x)).join(', ') } : {}) : null,
     };
     render();
     if (itemId && canInfo() && String(itemId).indexOf('tmp') !== 0) {
@@ -2238,7 +2242,8 @@
         lv('plenty', 'Plenty') + lv('some', 'Some') + lv('low', 'A little') + lv('count', 'Count…') + '</div>' +
         (sh.level === 'count' ? '<div class="is-line"><div class="stepper small"><button type="button" data-act="have-count" data-d="-1" aria-label="Fewer">−</button><b>' + sh.count + '</b><button type="button" data-act="have-count" data-d="1" aria-label="More">+</button></div><button class="btn btn-outline" data-act="have-count-save">Save</button></div>' : '') +
         (row ? '<p class="note">Plenty or Some takes it off the List.</p>' : '') +
-        '<div class="is-gone">' + (!row ? '<button type="button" class="link-btn is-used" data-act="item-used">✓ We used it up</button>' : '') +
+        '<div class="is-gone">' + (canOpen(it) ? '<button type="button" class="link-btn is-opened" data-act="item-opened">🔓 Opened today</button>' : '') +
+        (!row ? '<button type="button" class="link-btn is-used" data-act="item-used">✓ We used it up</button>' : '') +
         (Number(D().api || 0) >= 73 ? '<button type="button" class="link-btn is-tossed" data-act="item-tossed">🗑 We tossed some</button>' : '') + '</div></div>';
     }
     // Nov 10 (owner): any item can go on the girls' mission list from here.
@@ -2387,6 +2392,7 @@
           '<div><label for="d-brand">Brand / size</label><input id="d-brand" class="field" style="width:100%" data-input="d" data-field="brand_size" value="' + esc(sh.d.brand_size) + '"' + (kid ? ' disabled' : '') + '></div>' +
           '<div><label for="d-aisle">Aisle / description</label><select id="d-aisle" class="select" style="width:100%" data-input="d" data-field="group"' + (kid ? ' disabled' : '') + '>' + GROUPS.map((g) => '<option' + (g === sh.d.group ? ' selected' : '') + '>' + esc(g) + '</option>').join('') + '</select></div>' +
           (canUseSoon() ? '<div><label for="d-shelf">Stays good about (days)</label><input id="d-shelf" class="field" style="width:100%" inputmode="numeric" data-input="d" data-field="shelf_days" value="' + esc(sh.d.shelf_days) + '" placeholder="Blank = doesn’t go bad fast"' + (kid ? ' disabled' : '') + '></div>' : '') +
+          (canOpened() ? '<div><label for="d-open">Good once opened (days)</label><input id="d-open" class="field" style="width:100%" inputmode="numeric" data-input="d" data-field="open_days" value="' + esc(sh.d.open_days || '') + '" placeholder="Blank = not sure"' + (kid ? ' disabled' : '') + '></div>' : '') +
           '<div><label for="d-notes">Notes</label><input id="d-notes" class="field" style="width:100%" data-input="d" data-field="notes" value="' + esc(sh.d.notes) + '" placeholder="e.g. Gia only eats strawberry"' + (kid ? ' disabled' : '') + '></div>' +
           (kid ? '<p class="note">A parent can change these.</p>' : '<button class="btn btn-primary btn-block" data-act="save-details">Save details</button>') + '</div>';
       });
@@ -5193,6 +5199,19 @@
         (D().stock = D().stock || {})[sh.item_id] = { level: 'waste', at: D().today, who: S.me };
       }, '🗑 Noted: we tossed some' + (it ? ' ' + it.name : '') + '. Poppy will keep an eye on it.');
     },
+    // api 83 (Joni's f025): "🔓 Opened today" starts the once-opened clock (Items open_days) for Use soon.
+    'item-opened': () => {
+      const sh = S.sheet; if (!sh || !sh.item_id) return;
+      const it = itemById(sh.item_id);
+      S.sheet = null;
+      const n = it ? parseInt(it.open_days, 10) : 0;
+      let msg = '🔓 Noted: ' + (it ? it.name : 'it') + ' opened today.';
+      if (n > 0) {
+        const d = new Date(D().today + 'T12:00:00'); d.setDate(d.getDate() + n);
+        msg += ' Use it by ' + d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + '; Use soon will remind you.';
+      } else if (!isKid(S.me)) msg += ' How long is it good once opened? Add it in Details so Poppy can remind you.';
+      act('stockLog', { item_id: sh.item_id, level: 'opened' }, null, msg);
+    },
     // Nov 27 (Joni's f020): "we used it" on any item screen = Stock out, so it leaves On hand / Use soon.
     'item-used': () => {
       const sh = S.sheet; if (!sh || !sh.item_id) return;
@@ -5496,7 +5515,13 @@
     }
     act('stockLog', { item_id: sh.item_id, level: level }, () => {
       (D().stock = D().stock || {})[sh.item_id] = { level: level, at: D().today, who: S.me };
-    }, 'Noted: ' + levelText(level) + ' at home' + (it ? ' (' + it.name + ')' : ''));
+    }, 'Noted: ' + levelText(level) + ' at home' + (it ? ' (' + it.name + ')' : '') + '.' + (level === 'low' ? goesOnList(it) : ''));
+  }
+
+  // api 83: A little / Out off the List puts it on the List (a kid's is a request). Text for the toast.
+  function goesOnList(it) {
+    if (!canOpened() || !it || it.status === 'Drop' || isDelivery(it.store) || listRowFor(it.id)) return '';
+    return isKid(S.me) ? ' Asked a parent to get more.' : ' It’s on the List now.';
   }
 
   // Used it up (level out), or one of several packs used (left = how many are still there).
@@ -5505,7 +5530,7 @@
     const level = left ? String(left) : 'out';
     act('stockLog', { item_id: id, level: level }, () => {
       (D().stock = D().stock || {})[id] = { level: level, at: D().today, who: S.me };
-    }, left ? '✓ Used one ' + name + '. ' + left + ' left.' : '✓ Used up: ' + name + '.');
+    }, left ? '✓ Used one ' + name + '. ' + left + ' left.' : '✓ Used up: ' + name + '.' + goesOnList(it));
   }
 
   function openItem(it) {
