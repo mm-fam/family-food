@@ -1148,3 +1148,51 @@ test('api 83: Opened today counts Use soon from the day it was opened', () => {
   assert.strictEqual(r.ok, true, r.error);
   assert.ok(!r.state.useSoon.some((x) => x.item_id === 'i005'));
 });
+
+test('no repeat checks: sweeps skip items seen lately, held after Out, or ignored by that kid (api 84)', () => {
+  const b = fresh();
+  const today = b.isoDate(new Date());
+  const ago = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return b.isoDate(d); };
+  const st = rows(b, 'Stock');
+  st.push([ago(4) + 'T09:00:00', 'i001', 'plenty', '', 'Kim', 'mission', '']); // seen 4 days ago
+  st.push([ago(5) + 'T09:00:00', 'i002', 'out', '', 'Lee', 'mission', '']);    // Out, not bought since
+  st.push([ago(5) + 'T09:00:00', 'i003', 'plenty', '', 'Kim', 'mission', '']); // seen 5 days ago
+  const rv = rows(b, 'Review');
+  const H = rv[0];
+  const row = (o) => H.map((h) => (o[h] === undefined ? '' : o[h]));
+  // Kim let i004 retire, Lee let it close unanswered: nobody gets it from a staples sweep.
+  rv.push(row({ id: 'r901', created: ago(10), type: 'check', detail: 'Go check the X (i004)', status: 'closed', audience: 'Kim', outcome: 'Later ×3, retired' }));
+  rv.push(row({ id: 'r902', created: ago(16), type: 'check', detail: 'Go check the X (i004)', status: 'closed', audience: 'Lee' }));
+  let r = b.call({ action: 'missionsAsk', pass: PASS, by: 'Pat', kind: 'staples', items: ['i001', 'i002', 'i003', 'i004', 'i005'].map((id) => ({ id })) });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.sent, 1, JSON.stringify(r.result));
+  assert.strictEqual(r.result.lately, 4);
+  assert.ok(r.state.review.some((x) => x.type === 'check' && x.status === 'open' && /\(i005\)/.test(x.detail)));
+  // Must-haves use the 3-day window, so i001 (4 days) goes out; a parent's single Go check always goes.
+  r = b.call({ action: 'missionsAsk', pass: PASS, by: 'Pat', kind: 'musthave', items: [{ id: 'i001' }] });
+  assert.strictEqual(r.result.sent, 1);
+  r = b.call({ action: 'missionsAsk', pass: PASS, by: 'Pat', kind: 'item', items: [{ id: 'i004' }] });
+  assert.strictEqual(r.result.sent, 1);
+  // Daily missions hold an item after Out until it's bought.
+  assert.strictEqual(b.lowHeld({ last_bought: '' }, { d: ago(5), level: 'out' }, today), true);
+  assert.strictEqual(b.lowHeld({ last_bought: ago(2) }, { d: ago(5), level: 'out' }, today), false);
+  assert.strictEqual(b.lowHeld({ last_bought: '' }, { d: ago(25), level: 'out' }, today), false);
+  assert.strictEqual(b.lowHeld({ last_bought: '' }, { d: ago(1), level: 'plenty' }, today), false);
+});
+
+test('no cart jobs for a blocked store; Check all stores skips it (api 84)', () => {
+  const b = fresh();
+  const s = rows(b, 'Settings');
+  const i = s.findIndex((x) => x[0] === 'stores_ok');
+  if (i >= 0) s[i][1] = 'GE=ok;WF=blocked;TGT=ok;AMZ=blocked'; else s.push(['stores_ok', 'GE=ok;WF=blocked;TGT=ok;AMZ=blocked']);
+  let r = b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'AMZ', kind: 'check' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.blocked, true);
+  assert.ok(!r.state.cartJobs.some((j) => j.store === 'AMZ'));
+  r = b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'ALL', kind: 'all' });
+  assert.strictEqual(r.ok, true, r.error);
+  const stores = r.state.cartJobs.filter((j) => j.kind === 'check').map((j) => j.store).sort();
+  assert.deepStrictEqual(stores, ['GE', 'TGT']);
+  r = b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'GE', kind: 'build' });
+  assert.ok(r.result.id && !r.result.blocked);
+});

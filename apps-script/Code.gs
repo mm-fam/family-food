@@ -184,6 +184,10 @@ const MISSION_KID_COOLDOWN = 14;  // the same kid isn't sent to check the same i
 const MISSION_EXPIRE_DAYS = 2;     // a check goes stale fast; unanswered ones close
 const MISSION_RECHECK_DAYS = 3;    // skip items someone already looked at this recently
 const MISSION_PLAN_DAYS = 3;
+// api 84 (owner, Dec 11: the girls got the same checks on repeat, e.g. oats 8 times in 6 weeks):
+const SWEEP_RECHECK_DAYS = 7;      // a before-the-order sweep skips an item anyone looked at this recently (must-haves: MISSION_RECHECK_DAYS)
+const CHECK_COLD_DAYS = 30;        // a kid who let a check retire (Later ×3) or close unanswered isn't sent that item again for this long
+const LOW_HOLD_DAYS = 21;          // after A little / Out, no new check until it's bought again (or this many days pass)
 const STAPLE_DAYS = 7;             // api 63: a staple gets a look at least weekly
 const STAPLE_SLOW_DAYS = 21;       // … or every 3 weeks when we buy it slowly
 const STAPLE_SLOW_AVG = 60;        // "slowly" = avg_days over this, or no buying history       // ingredients for meals planned today + the next 2 days
@@ -503,7 +507,13 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 // 82 = (owner, Dec 5) Settings stores_ok can say `blocked` (WF=blocked;AMZ=blocked): Claude in Chrome refuses the
 //      store's site ("not allowed due to safety restrictions", amazon.com since Dec 1). state.settings.stores_ok passes
 //      it through; the app greys that store's buttons. The cart runner tests the site once a day and clears it.
-const API_VERSION = 83;
+// 84 = (owner, Dec 11: the girls get the same checks on repeat; cart jobs keep failing on blocked stores)
+//      Missions: no check while a Low / Out sighting stands and the item hasn't been bought since (LOW_HOLD_DAYS);
+//      a kid isn't sent an item she let retire or go unanswered in CHECK_COLD_DAYS. missionsAsk sweeps (staples,
+//      must-have, meal plan) skip items seen in SWEEP_RECHECK_DAYS (must-haves MISSION_RECHECK_DAYS), held items,
+//      and kids who had the item lately; it returns `lately` (skipped count). kind item always sends.
+//      addCartJob: no job for a store stores_ok marks blocked ({blocked: true}); Check all stores skips it.
+const API_VERSION = 84;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -1749,6 +1759,41 @@ function orderedText(o) {
   return st ? 'Coming in ' + day + '\'s ' + st + ' order' : 'Bought ' + day;
 }
 
+// api 84: newest Stock sighting per item: {item_id: {d, level}}.
+function lastSightings(stockRows) {
+  const last = {};
+  (stockRows || []).forEach((x) => {
+    if (!x.item_id || !x.at) return;
+    const d = stampOf(x.at).slice(0, 10) || String(x.at).slice(0, 10);
+    if (!last[x.item_id] || d >= last[x.item_id].d) last[x.item_id] = { d: d, level: String(x.level || '').toLowerCase() };
+  });
+  return last;
+}
+// api 84: a Low / Out sighting holds the item back from new checks until it's bought after that sighting
+// (Items last_bought) or LOW_HOLD_DAYS pass. "Out" already put it on the List; if a parent skipped that line, the
+// family decided, and asking the girls again doesn't change it (instant pudding: "Out" 3 times, asked 7 times).
+function lowHeld(it, sight, today) {
+  if (!it || !sight || !/^(low|out|0)$/.test(sight.level)) return false;
+  if (daysBetween(sight.d, today) >= LOW_HOLD_DAYS) return false;
+  const bought = it.last_bought ? (stampOf(it.last_bought).slice(0, 10) || String(it.last_bought).slice(0, 10)) : '';
+  return !(bought && bought > sight.d);
+}
+// api 84: per kid + item, what her check history says. recent = sent in the last MISSION_KID_COOLDOWN days;
+// cold = she let one retire (Later ×3) or close unanswered in the last CHECK_COLD_DAYS (not 'away' closes).
+function kidCheckHistory(review, today) {
+  const recent = {}, cold = {};
+  (review || []).forEach((r) => {
+    if (r.type !== 'check' || !r.created) return;
+    const m = String(r.detail).match(/\((i\d{3,})\)/); if (!m) return;
+    const key = String(r.audience) + '|' + m[1];
+    const age = daysBetween(String(r.created).slice(0, 10), today);
+    if (age < MISSION_KID_COOLDOWN) recent[key] = true;
+    const ignored = r.status === 'closed' && String(r.outcome || '') !== 'away' && (/retired/i.test(String(r.outcome || '')) || !String(r.answer || '').trim());
+    if (ignored && age < CHECK_COLD_DAYS) cold[key] = true;
+  });
+  return { recent: recent, cold: cold };
+}
+
 function makeMissions(today, kids, review, plan, mealOf) {
   if (!kids.length) return [];
   const items = readTab(TABS.items).filter((i) => i.status !== 'Drop');
@@ -1757,16 +1802,16 @@ function makeMissions(today, kids, review, plan, mealOf) {
   const onList = kindOnList(items, listRows); // api 62: a same-kind item on the List covers it too
   listRows.forEach((r) => { if (r.item_id && ACTIVE.indexOf(r.status) >= 0) onList[r.item_id] = true; });
   const seen = {};
-  if (tab(TABS.stock)) {
-    readTab(TABS.stock).forEach((x) => {
-      if (x.item_id && x.at && daysBetween(String(x.at).slice(0, 10), today) < MISSION_RECHECK_DAYS) seen[x.item_id] = true;
-    });
-  }
+  const stockRows = tab(TABS.stock) ? readTab(TABS.stock) : [];
+  stockRows.forEach((x) => {
+    if (x.item_id && x.at && daysBetween(String(x.at).slice(0, 10), today) < MISSION_RECHECK_DAYS) seen[x.item_id] = true;
+  });
+  const sight = lastSightings(stockRows); // api 84
   review.forEach((r) => {
     if (r.type === 'check' && r.status === 'open') { const m = String(r.detail).match(/\((i\d{3,})\)/); if (m) seen[m[1]] = true; }
   });
   const ordered = recentlyOrdered(today, listRows); // api 67
-  const ok = (id) => byId[id] && !onList[id] && !seen[id];
+  const ok = (id) => byId[id] && !onList[id] && !seen[id] && !lowHeld(byId[id], sight[id], today);
   const picks = [];
   const take = (id, why, meal) => { if (ok(id) && picks.every((p) => p.id !== id)) picks.push({ id: id, why: why, meal: meal || '' }); };
   plan.filter((p) => { const d = planDate(p); return d && d >= today && daysBetween(today, d) < MISSION_PLAN_DAYS && !isLeftover(p) && (mealOf[p.meal_id] || (p.item_id && byId[p.item_id])); })
@@ -1778,7 +1823,7 @@ function makeMissions(today, kids, review, plan, mealOf) {
       else take(p.item_id, byId[p.item_id].name); // a planned item (api 30)
     });
   const staple = {};
-  staplesList(today, items, tab(TABS.stock) ? readTab(TABS.stock) : []).filter((x) => x.due).forEach((x) => { staple[x.id] = true; take(x.id, ''); });
+  staplesList(today, items, stockRows).filter((x) => x.due).forEach((x) => { staple[x.id] = true; take(x.id, ''); });
   items.filter((i) => i.avg_days && i.last_bought)
     .map((i) => ({ id: i.id, r: daysBetween(String(i.last_bought).slice(0, 10), today) / Number(i.avg_days), late: daysBetween(String(i.last_bought).slice(0, 10), today) >= Number(i.avg_days) - 2 }))
     .filter((x) => x.late).sort((a, b) => b.r - a.r).forEach((x) => take(x.id, ''));
@@ -1789,17 +1834,14 @@ function makeMissions(today, kids, review, plan, mealOf) {
   const left = {}; order.forEach((k) => (left[k] = race.missions[k]));
   // Dec 1: no kid is sent to check the same item twice in MISSION_KID_COOLDOWN days, and a meal's ingredient checks
   // go to a kid that meal fits (buffalo-dinner checks went to the kid who likes mild food).
-  const recent = {};
-  review.forEach((r) => {
-    if (r.type !== 'check' || !r.created || daysBetween(String(r.created).slice(0, 10), today) >= MISSION_KID_COOLDOWN) return;
-    const m = String(r.detail).match(/\((i\d{3,})\)/); if (m) recent[String(r.audience) + '|' + m[1]] = true;
-  });
+  // api 84: nor one she let retire or go unanswered in the last CHECK_COLD_DAYS.
+  const hist = kidCheckHistory(review, today);
   const style = eatStyle();
   const flags = mealFlags(Object.keys(mealOf).map((k) => mealOf[k]), items);
   const out = [];
   const given = {};
   const used = {};
-  const fits = (kid, p) => !recent[kid + '|' + p.id];
+  const fits = (kid, p) => !hist.recent[kid + '|' + p.id] && !hist.cold[kid + '|' + p.id];
   const nice = (kid, p) => !p.meal || !clashWhy(flags, style, p.meal, kid);
   let more = true;
   while (more) {
@@ -2604,22 +2646,37 @@ function missionsAsk(req) {
   });
   // api 57: deal the cards out in turn, whoever is behind this week first (so they get the odd one). Before, the kid
   // with fewer open missions got more, so the kid who answered fastest kept getting the most (Nov 5: 24 vs 13).
-  const week = kidRace(isoDate(new Date()), kids).week;
+  const today = isoDate(new Date());
+  const week = kidRace(today, kids).week;
   const order = kids.slice().sort((a, b) => (week[a] || 0) - (week[b] || 0));
+  // api 84 (owner, Dec 11): sweeps before an order skip what someone looked at lately (a week; must-haves 3 days)
+  // and what's held after A little / Out, and go to a kid who hasn't had that item lately. A parent's single
+  // "Go check" (kind item) always goes out; a must-have falls back to whoever's turn it is.
+  const sweep = req.kind !== 'item';
+  const sight = lastSightings(tab(TABS.stock) ? readTab(TABS.stock) : []);
+  const fresh = req.kind === 'musthave' ? MISSION_RECHECK_DAYS : SWEEP_RECHECK_DAYS;
+  const hist = kidCheckHistory(review, today);
+  const kidOk = (kid, id) => !hist.recent[kid + '|' + id] && !hist.cold[kid + '|' + id];
   let turn = 0;
   let n = nextIdNum(review);
   const sent = [];
+  let lately = 0;
   (req.items || []).slice(0, MISSIONS_ASK_MAX).forEach((x) => {
     const id = String((x && x.id) || x || '');
     const it = byId[id];
     if (!it || it.status === 'Drop' || onList[id] || open[id] || sent.some((s) => s.id === id)) return;
-    const kid = order[turn++ % order.length];
+    if (sweep && sight[id] && (daysBetween(sight[id].d, today) < fresh || (req.kind !== 'musthave' && lowHeld(it, sight[id], today)))) { lately++; return; }
+    let kid = '';
+    for (let k = 0; k < order.length && !kid; k++) { const c = order[(turn + k) % order.length]; if (!sweep || kidOk(c, id)) { kid = c; turn += k; } }
+    if (!kid && (req.kind === 'musthave' || !sweep)) kid = order[turn % order.length];
+    if (!kid) { lately++; return; }
+    turn++;
     const why = String((x && x.why) || '').replace(/[()]/g, '').slice(0, 80);
     appendObj(TABS.review, { id: 'r' + String(n++).padStart(3, '0'), created: nowStamp(), type: 'check', status: 'open', answer: '', audience: kid, asked_by: who,
       detail: (req.kind === 'staples' ? '🧺 Staples check before the order: go check the ' : req.kind === 'musthave' ? '🥚 Must-have check before the order: go check the ' : req.kind === 'item' ? '🔎 Go check the ' : '🍽 For the meal plan: go check the ') + it.name + ': how much do we have?' + (why ? ' It\'s for ' + why + '.' : '') + ' (' + id + ') Options: ' + MISSION_OPTIONS });
     sent.push({ id: id, to: kid });
   });
-  return { sent: sent.length, to: kids.map((k) => ({ kid: k, n: sent.filter((s) => s.to === k).length })) };
+  return { sent: sent.length, lately: lately, to: kids.map((k) => ({ kid: k, n: sent.filter((s) => s.to === k).length })) };
 }
 
 // Ideas still being worked on, plus ones finished in the last 14 days (so people see what happened).
@@ -3689,6 +3746,11 @@ function addCartJob(req) {
   const allStores = kind === 'signin' || kind === 'all';
   if (allStores ? store !== 'ALL' : JOB_STORES.indexOf(store) < 0) throw new Error('Unknown store');
   if (JOB_KINDS.indexOf(kind) < 0) throw new Error('Unknown job');
+  // api 84 (owner, Dec 11: 32 of 62 cart jobs since Dec 1 failed, most on Amazon / Whole Foods): no job for a store
+  // Settings stores_ok marks blocked. The runner's daily sign-in check still tests the site and clears it (and queues
+  // a WF check) when it opens again.
+  const blocked = storesOk(settingsMap().stores_ok);
+  if (!allStores && blocked[store] === 'blocked') return { blocked: true, store: store };
   jobsSheet();
   const rows = readTab(TABS.jobs);
   // A line-level change (_system) made while that store's job is already running may come after the runner read the
@@ -3701,7 +3763,7 @@ function addCartJob(req) {
   // api 49: Check all stores = the sign-in check plus a fresh read of every cart.
   const checks = [];
   if (allStores && !req._system) {
-    JOB_STORES.forEach((st) => {
+    JOB_STORES.filter((st) => blocked[st] !== 'blocked').forEach((st) => {
       const r = addCartJob({ by: req.by, store: st, kind: 'check', _system: true });
       if (r && r.id) checks.push(r.id);
     });
