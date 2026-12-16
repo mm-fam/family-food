@@ -517,7 +517,13 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 // 85 = (owner, Dec 16: usage down, everyone felt swamped by questions) calm reset: fewer daily cards.
 //      KID_MISSIONS 1/1/1 and MISSIONS_PER_KID 1 (was 2), SETTLE_PER_KID 1 (was 3), STILL_PER_PERSON 1 a week (was 2),
 //      WHICH_PER_RUN 1 (was 3), INBOX_DAILY default 3 (was 6; Settings inbox_daily set to 3). Runbook §11 refill targets lowered.
-const API_VERSION = 85;
+// 86 = (owner, Dec 16: picked the "Sunday digest" idea after the calm reset) 🗓 Sunday digest: with Settings
+//      sunday_digest = on, the first app open on a Sunday gives each person one `digest` card (makeDigest) with the
+//      week's dinners (Sun–Sat), school lunches and, for parents, the List; options Looks good / Plan dinners (parents),
+//      Pick a dinner / Pick my lunches / Looks good (kids). That Sunday makes no missions, settle cards, head-to-heads,
+//      Still love it? or Still eating? cards. Unanswered digests close after DIGEST_EXPIRE_DAYS. Scores as any card (1).
+const API_VERSION = 86;
+const DIGEST_EXPIRE_DAYS = 6;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -3189,7 +3195,7 @@ function dailyCards() {
     review.forEach((r) => {
       const age = r.created ? daysBetween(String(r.created).slice(0, 10), today) : 0;
       if (r.status === 'open' && ((r.type === 'rate' && age > RATE_EXPIRE_DAYS) || (r.type === 'helped' && age > HELPED_EXPIRE_DAYS) ||
-        (r.type === 'check' && age > MISSION_EXPIRE_DAYS) || (r.type === 'pick' && age > PICK_EXPIRE_DAYS) || (r.type === 'suggest' && suggestWeek(r) && today > addDays(suggestWeek(r), 6)) || (r.type === 'take' && age > TAKE_EXPIRE_DAYS) || (r.type === 'prize' && age > PRIZE_EXPIRE_DAYS) || ((r.type === 'settle' || r.type === 'settle_order' || r.type === 'settle_meal') && age > SETTLE_EXPIRE_DAYS))) {
+        (r.type === 'check' && age > MISSION_EXPIRE_DAYS) || (r.type === 'pick' && age > PICK_EXPIRE_DAYS) || (r.type === 'suggest' && suggestWeek(r) && today > addDays(suggestWeek(r), 6)) || (r.type === 'take' && age > TAKE_EXPIRE_DAYS) || (r.type === 'prize' && age > PRIZE_EXPIRE_DAYS) || (r.type === 'digest' && age > DIGEST_EXPIRE_DAYS) || ((r.type === 'settle' || r.type === 'settle_order' || r.type === 'settle_meal') && age > SETTLE_EXPIRE_DAYS))) {
         setFields(TABS.review, r._row, { status: 'closed' });
       }
     });
@@ -3215,6 +3221,10 @@ function dailyCards() {
         setSetting('prize_week', "'" + ps.weekStart);
       }
     }
+
+    // api 86: 🗓 Sunday digest. On a digest Sunday it is the day's card: no missions, settle cards, head-to-heads,
+    // Still love it? or Still eating? that day (makeDigest).
+    const calm = digestDay(today, st);
 
     // How was it?
     const meals = readTab(TABS.meals);
@@ -3258,10 +3268,10 @@ function dailyCards() {
     }
 
     // Missions: a few "go check" cards per kid, every day (see makeMissions).
-    if (!away) makeMissions(today, kids, review, plan, mealOf).forEach((m) => add(m));
+    if (!away && !calm) makeMissions(today, kids, review, plan, mealOf).forEach((m) => add(m));
 
     // Did we get it? Settle List rows that no receipt will close (see makeSettle).
-    if (!away) makeSettle(today, kids, review).forEach((m) => add(m)); // not while away (api 71)
+    if (!away && !calm) makeSettle(today, kids, review).forEach((m) => add(m)); // not while away (api 71) or on a digest Sunday
     makeMealSettle(today, review, plan, mealOf).forEach((m) => add(m));
 
     // Same kind (api 62): two cheddars on the List → ask the parents whether one covers it.
@@ -3271,13 +3281,16 @@ function dailyCards() {
     makeBestPrice(review).forEach((m) => add(m));
 
     // Head-to-heads: which of two meals of the same kind do you like more (see makePicks).
-    makePicks(today, everyone, review, meals).forEach((m) => add(m));
+    if (!calm) makePicks(today, everyone, review, meals).forEach((m) => add(m));
 
     // Dec 1: 💭 Still love it? when someone keeps picking other meals over one they voted 😍 / 🙂, or it doesn't fit how
     // they eat; and close open cards that ask something they already answered (repeatCards).
-    makeStillLove(today, everyone, review, meals, mealFlags(meals, readTab(TABS.items)), eatStyle(st)).forEach((m) => add(m));
+    if (!calm) makeStillLove(today, everyone, review, meals, mealFlags(meals, readTab(TABS.items)), eatStyle(st)).forEach((m) => add(m));
     const reps = repeatCards(review, plan, today);
     review.forEach((r) => { if (reps[r.id] && r._row) setFields(TABS.review, r._row, { status: 'closed', outcome: reps[r.id] }); });
+
+    // api 86: 🗓 Sunday digest, one card each (Settings sunday_digest = on).
+    makeDigest(today, everyone, kids, review, plan, mealOf, st).forEach((m) => add(m));
 
     // api 73: 💭 Pick a meal for the girls (Thu + Mon) and 📊 Poppy's take for the parents (Thu), before Waste learning so a
     // Thursday's toss finding comes with Stop buying it.
@@ -3292,7 +3305,7 @@ function dailyCards() {
 
 
     // Still eating? Weekly, a couple per person, from things we buy regularly.
-    if (!st.still_through || daysBetween(String(st.still_through).slice(0, 10), today) >= STILL_EVERY_DAYS) {
+    if (!calm && (!st.still_through || daysBetween(String(st.still_through).slice(0, 10), today) >= STILL_EVERY_DAYS)) {
       const items = readTab(TABS.items).filter((i) => i.status !== 'Drop' && Number(i.orders) >= 2 && NON_FOOD.indexOf(String(i.group)) < 0);
       everyone.forEach((who, k) => {
         const recent = {};
@@ -4043,6 +4056,115 @@ function nudgeSlots() {
 
 // Thursday: each kid gets "pick a breakfast or dinner for next week". Monday: a kid who hasn't picked for this week
 // (and didn't say Not this week) gets "Still time"; her Thursday card closes. Only when open spots exist.
+/* ---------------------------------------------------------------- 🗓 Sunday digest (api 86) */
+// Owner, Dec 16: the family felt swamped by daily questions and stopped opening Poppy. Picked "Sunday digest": one short
+// card each Sunday morning that shows the week ahead (Sun–Sat, like the Meals tab's This week) and takes a quick tap,
+// in place of that day's questions. Settings `sunday_digest` = on (anything else = off). On a digest Sunday dailyCards
+// makes no missions, "Did we get it?" cards, head-to-heads, 💭 Still love it? or Still eating? cards. Each card is
+// worked out once, when the first app open of the Sunday makes the day's cards.
+//   Parents: dinners planned / open, each girl's school lunches, the List. Options: Looks good; Plan dinners.
+//   Kids: dinners, their own lunches, and one fun pick. Options: Pick a dinner / Pick my lunches (when there's one to
+//   do); Looks good. The app opens the week or the lunch sheet; nothing changes on its own.
+function digestOn(st) { return /^(on|yes|1|true)$/i.test(String((st || settingsMap()).sunday_digest || '').trim()); }
+function digestDay(today, st) { return digestOn(st) && new Date(today + 'T12:00:00').getDay() === 0; }
+
+// One dinner per night: {date: label} for planned nights ('' = open, 'away' while away).
+function digestDinners(sun, plan, mealOf) {
+  const out = {};
+  for (let k = 0; k < 7; k++) {
+    const d = addDays(sun, k);
+    const p = plan.find((x) => planDate(x) === d && planSlot(x) === 'dinner' && !isLeftover(x) &&
+      (x.meal_id || x.item_id || String(x.out || '').trim()));
+    let label = '';
+    if (p) {
+      const out2 = String(p.out || '').trim().toLowerCase();
+      label = p.meal_id && mealOf[p.meal_id] ? mealOf[p.meal_id].name : out2 === 'eatout' ? 'Eat out' : out2 === 'pickup' ? 'Pick-up' : p.item_id ? readItemName(p.item_id) : '';
+      label = optionName(label);
+    }
+    if (!label && awayDay(d)) label = 'away';
+    out[d] = label;
+  }
+  return out;
+}
+
+// A kid's school week (Mon–Fri after sun): [{date, kind: buy|pack|off|note|pick|unknown, text}].
+function digestLunchDays(kid, sun, lunches, menu, schools) {
+  const code = (schools[kid] || {}).code;
+  const days = [];
+  for (let k = 1; k <= 5; k++) {
+    const d = addDays(sun, k);
+    const m = code ? (menu[d] || {})[code] : null;
+    const choice = ((lunches[d] || {})[kid] || '').toLowerCase();
+    if (choice === 'off' || (m && m.off)) days.push({ date: d, kind: 'off' });
+    else if (choice === 'buy' || choice === 'pack') days.push({ date: d, kind: choice, text: m && m.entree ? optionName(m.entree) : '' });
+    else if (m && !m.entree && m.note) days.push({ date: d, kind: 'note', text: optionName(m.note) });
+    else if (m && m.entree) days.push({ date: d, kind: 'pick', text: optionName(m.entree) });
+    else days.push({ date: d, kind: 'unknown' });
+  }
+  return days;
+}
+const DG_DAY = (d) => DAY_NAMES[new Date(d + 'T12:00:00').getDay()];
+function digestLunchLine(days, own) {
+  const school = days.filter((x) => x.kind !== 'off' && x.kind !== 'unknown');
+  if (!school.length) return days.every((x) => x.kind === 'off') ? 'no school this week' : own ? '' : 'no school menu posted yet';
+  const pick = days.filter((x) => x.kind === 'pick').length;
+  if (!own) {
+    const buy = days.filter((x) => x.kind === 'buy').length, pack = days.filter((x) => x.kind === 'pack').length;
+    const set = [buy ? buy + ' buy' : '', pack ? pack + ' pack' : ''].filter(String).join(', ');
+    return pick ? pick + (pick === 1 ? ' day' : ' days') + ' to pick buy or pack' + (set ? ' (' + set + ' set)' : '') : 'all set' + (set ? ' (' + set + ')' : '');
+  }
+  const bits = school.map((x) => DG_DAY(x.date) + ' ' + (x.kind === 'pick' ? 'not picked yet' : x.kind === 'note' ? x.text.toLowerCase() : (x.kind === 'buy' ? 'buying' : 'packing') + (x.kind === 'buy' && x.text ? ' (' + x.text + ')' : '')));
+  const off = days.filter((x) => x.kind === 'off').map((x) => DG_DAY(x.date));
+  return bits.join(', ') + (off.length ? '. No school ' + (off.length > 2 ? off[0] + '–' + off[off.length - 1] : off.join(' and ')) + ' 🎉' : '');
+}
+
+function makeDigest(today, everyone, kids, review, plan, mealOf, st) {
+  if (!digestDay(today, st)) return [];
+  const sun = today, sat = addDays(today, 6);
+  const head = '🗓 Your week: ' + shortMD(sun) + ' – ' + shortMD(sat);
+  const dinners = digestDinners(sun, plan, mealOf);
+  const dates = Object.keys(dinners).sort();
+  const planned = dates.filter((d) => dinners[d] && dinners[d] !== 'away');
+  const open = dates.filter((d) => !dinners[d]);
+  const away = dates.filter((d) => dinners[d] === 'away');
+  const plannedText = planned.map((d) => DG_DAY(d) + ' ' + dinners[d]).join(', ');
+  const openText = open.map(DG_DAY).join(', ');
+  const lunches = lunchesState(today), menu = schoolMenuState(today), schools = lunchSchools(st);
+  const lunchKids = kids.filter((k) => schools[k]);
+  const list = tab(TABS.list) ? readTab(TABS.list) : [];
+  const held = (r) => r.hold_until && String(r.hold_until).slice(0, 10) > today;
+  const needed = list.filter((r) => (r.status === 'needed' || r.status === 'carted') && !held(r)).length;
+  const asked = list.filter((r) => r.status === 'requested').length;
+  const carted = list.filter((r) => r.status === 'carted' && !held(r)).length;
+  const out = [];
+  everyone.forEach((who) => {
+    if (review.some((r) => r.type === 'digest' && String(r.audience) === who && r.created && dayOf(r.created) === today)) return;
+    const kid = kids.indexOf(who) >= 0;
+    const lines = [head];
+    const dn = '🍽 Dinners: ';
+    if (!planned.length) lines.push(dn + (open.length ? 'none planned yet' + (kid ? '' : ' (open: ' + openText + ')') : 'away all week'));
+    else lines.push(dn + plannedText + '.' + (open.length ? ' ' + open.length + (open.length === 1 ? ' night' : ' nights') + ' open' + (kid ? '' : ': ' + openText) + '.' : ' Every night is set.'));
+    if (away.length) lines.push('🧳 Away: ' + away.map(DG_DAY).join(', '));
+    const opts = [];
+    if (kid) {
+      if (schools[who]) {
+        const days = digestLunchDays(who, sun, lunches, menu, schools);
+        const ln = digestLunchLine(days, true);
+        if (ln) lines.push('🎒 Your lunches: ' + ln);
+        if (days.some((x) => x.kind === 'pick')) opts.push('Pick my lunches');
+      }
+      if (open.length) { lines.push('💭 Want to pick a dinner for an open night?'); opts.push('Pick a dinner'); }
+      opts.push('Looks good');
+    } else {
+      if (lunchKids.length) lines.push('🎒 Lunches: ' + lunchKids.map((k) => k + ': ' + digestLunchLine(digestLunchDays(k, sun, lunches, menu, schools), false)).join('. '));
+      if (needed || asked) lines.push('🛒 List: ' + (needed ? needed + (needed === 1 ? ' thing' : ' things') : 'nothing') + ' to buy' + (carted ? ' (' + carted + ' already in carts)' : '') + (asked ? ', ' + asked + (asked === 1 ? ' request' : ' requests') + ' from the kids to OK' : ''));
+      opts.push('Looks good', open.length ? 'Plan dinners' : 'Change a dinner');
+    }
+    out.push({ type: 'digest', audience: who, asked_by: 'Poppy', detail: lines.join('\n') + '\nOptions: ' + opts.join('; ') });
+  });
+  return out;
+}
+
 function makeSuggestNudge(today, kids, review, plan) {
   const dow = new Date(today + 'T12:00:00').getDay();
   if (dow !== 4 && dow !== 1) return [];

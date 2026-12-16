@@ -309,6 +309,8 @@ nav.tabs button.on { background: var(--accent-soft); color: var(--accent-deep); 
 .qcard.lean-later { box-shadow: 0 0 0 3px var(--field); }
 .deck-edge { height: 10px; margin: -22px 14px 0; border-radius: 0 0 16px 16px; background: var(--card); border: 1px solid var(--line); border-top: 0; }
 .qcard-q { font-size: 19px; font-weight: 600; line-height: 1.35; }
+.digest { margin: 10px 0 4px; display: grid; gap: 8px; }
+.dg-line { font-size: 15px; line-height: 1.4; }
 .yn { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .yn-btn {
   min-height: 84px; border-radius: 16px; border: 2px solid; font-size: 17px; font-weight: 700; background: var(--card);

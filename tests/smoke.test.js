@@ -1196,3 +1196,42 @@ test('no cart jobs for a blocked store; Check all stores skips it (api 84)', () 
   r = b.call({ action: 'cartJob', pass: PASS, by: 'Pat', store: 'GE', kind: 'build' });
   assert.ok(r.result.id && !r.result.blocked);
 });
+
+test('🗓 Sunday digest: one card each on Sundays, in place of that day\'s questions (api 86)', () => {
+  const iso = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const add = (d, n) => iso(new Date(new Date(d + 'T12:00:00').getTime() + n * 86400000));
+  let sun = iso(new Date()); while (new Date(sun + 'T12:00:00').getDay() !== 0) sun = add(sun, 1);
+  const t = tabs();
+  t.Settings.push(['sunday_digest', 'on'], ['lunch_schools', 'Kim=AAA; Lee=BBB'], ['school_menus', 'AAA|School A|; BBB|School B|']);
+  t.Meals.push(['m02', 'Tacos', 'i006', '', 'dinner', '', '']);
+  t.Plan.push(['wk', '', 'm02', add(sun, 1), 'dinner', '', ''], ['wk', '', 'm01', add(sun, 2), 'dinner', '', '']);
+  t.Lunches = [['date', 'who', 'choice', 'by', 'at'], ["'" + add(sun, 1), 'Kim', 'buy', 'Kim', '']];
+  t['School Menu'] = [['date', 'school', 'entree', 'sides', 'note', 'source', 'at'],
+    ["'" + add(sun, 1), 'AAA', 'Chicken Tenders', '', '', 'test', ''], ["'" + add(sun, 2), 'AAA', '', '', 'Early dismissal', 'test', ''],
+    ["'" + add(sun, 3), 'AAA', '', '', 'No school', 'test', ''], ["'" + add(sun, 4), 'AAA', '', '', 'No school', 'test', ''], ["'" + add(sun, 5), 'AAA', '', '', 'No school', 'test', '']];
+  t.List.push(['L00001', 'i001', 'Bananas', 'Either', 1, '', 'Pat', '2026-11-01', 'needed', '', '', '', '', '', '', '', '', ''],
+    ['L00002', 'i003', 'Chocolate milk', 'GE', 1, '', 'Lee', '2026-11-01', 'requested', '', '', '', '', '', '', '', '', '']);
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  const everyone = ['Pat', 'Sam', 'Kim', 'Lee'];
+  const mealOf = {}; b.readTab('Meals').forEach((m) => (mealOf[m.id] = m));
+  // Not on a Saturday.
+  assert.strictEqual(b.makeDigest(add(sun, -1), everyone, ['Kim', 'Lee'], [], b.readTab('Plan'), mealOf, b.settingsMap()).length, 0);
+  const cards = b.makeDigest(sun, everyone, ['Kim', 'Lee'], [], b.readTab('Plan'), mealOf, b.settingsMap());
+  assert.strictEqual(cards.length, 4);
+  const pat = cards.find((c) => c.audience === 'Pat').detail, kim = cards.find((c) => c.audience === 'Kim').detail, lee = cards.find((c) => c.audience === 'Lee').detail;
+  assert.match(pat, /^🗓 Your week: Sun \d+\/\d+ – Sat \d+\/\d+\n🍽 Dinners: Mon Tacos, Tue Pancakes\. 5 nights open: Sun, Wed, Thu, Fri, Sat\.\n/);
+  assert.match(pat, /🎒 Lunches: Kim: all set \(1 buy\)\. Lee: no school menu posted yet\n🛒 List: 1 thing to buy, 1 request from the kids to OK\nOptions: Looks good; Plan dinners$/);
+  assert.match(kim, /🍽 Dinners: Mon Tacos, Tue Pancakes\. 5 nights open\.\n🎒 Your lunches: Mon buying \(Chicken Tenders\), Tue early dismissal\. No school Wed–Fri 🎉\n💭 Want to pick a dinner for an open night\?\nOptions: Pick a dinner; Looks good$/);
+  assert.match(lee, /Options: Pick a dinner; Looks good$/);
+  assert.ok(!/🎒/.test(lee), 'no lunch line when no school menu is posted');
+  assert.ok(!/🛒/.test(kim), 'no List line for the kids');
+  // Off by default.
+  const t2 = tabs();
+  const b2 = loadBackend(t2, { FAMILY_PASSCODE: PASS });
+  assert.strictEqual(b2.makeDigest(sun, everyone, ['Kim', 'Lee'], [], [], {}, b2.settingsMap()).length, 0);
+  // A digest answer scores like any card and changes nothing else.
+  b.appendObj('Review', Object.assign({ id: 'r900', created: sun + 'T07:00:00', status: 'open', answer: '' }, cards[0]));
+  const r = b.call({ action: 'reviewAnswer', pass: PASS, by: 'Pat', id: 'r900', answer: 'Looks good (Pat)' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.points, 1);
+});
