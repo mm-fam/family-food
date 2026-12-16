@@ -660,7 +660,7 @@ test('calmer Inbox: answeredToday, inbox_daily and item_parent in state (api 64)
   t.Review.push(['r951', '2026-11-01', 'clarify', 'Which bread? Options: White; Wheat', 'open', '', 'Pat', '', '', '', '', '', '', '', '', '', '']);
   const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
   let s = b.call({ action: 'state', pass: PASS, by: 'Pat' }).state;
-  assert.strictEqual(s.settings.inbox_daily, 6, 'default daily batch');
+  assert.strictEqual(s.settings.inbox_daily, 3, 'default daily batch (3 since api 85)');
   assert.strictEqual(s.settings.item_parent, '');
   assert.strictEqual((s.answeredToday || {}).Pat || 0, 0);
   const r = b.call({ action: 'reviewAnswer', pass: PASS, by: 'Pat', id: 'r951', answer: 'Wheat (Pat)' });
@@ -1065,15 +1065,15 @@ test('repeats: a second vote on a meal and a same-worded question are hidden and
   assert.ok(s.review.some((x) => x.id === 'r109'));
 });
 
-test('missions: at most 2 a kid, never the same item to the same kid within 14 days (api 76)', () => {
+test('missions: at most 1 a kid (api 85, was 2), never the same item to the same kid within 14 days (api 76)', () => {
   const g = girlsSetup((t) => {
     for (let n = 20; n < 30; n++) t.Items.push(['i0' + n, 'Thing ' + n, 'GE', 'Pantry', '', '', 'Always', '', '', '3', '2026-01-01', '2026-01-01', '7', '', '', '']);
   });
   g.add({ id: 'r101', created: g.b.addDays(g.today, -5), type: 'check', detail: 'Go check the Thing 20: how much do we have? (i020) Options: Plenty', status: 'closed', answer: 'Some (Kim)', audience: 'Kim' });
   g.daily();
   const kim = g.open('Kim').filter((o) => o.type === 'check'), lee = g.open('Lee').filter((o) => o.type === 'check');
-  assert.ok(kim.length <= 2 && lee.length <= 2, 'cap 2: ' + kim.length + '/' + lee.length);
-  assert.ok(kim.length + lee.length >= 3, 'still some missions');
+  assert.ok(kim.length <= 1 && lee.length <= 1, 'cap 1: ' + kim.length + '/' + lee.length);
+  assert.ok(kim.length + lee.length >= 2, 'still one mission each');
   assert.ok(!kim.some((o) => /\(i020\)/.test(o.detail)), 'Kim not sent to Thing 20 again');
 });
 

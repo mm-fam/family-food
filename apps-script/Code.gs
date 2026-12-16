@@ -74,7 +74,7 @@ const RATE_NEW_TIMES = 2;      // a meal counts as "new" for its first 3 times (
 const RATE_EXPIRE_DAYS = 5;
 const RATE_SLOTS = ['dinner', 'breakfast']; // "after breakfast or dinners, if we try something new" (family demo, Nov 1)
 const RATE_PER_DAY = 2;    // unanswered "How was it?" cards close after this
-const STILL_PER_PERSON = 2;    // "Still eating …?" cards per person per week
+const STILL_PER_PERSON = 1;    // "Still eating …?" cards per person per week (was 2; Dec 16 calm reset)
 const STILL_EVERY_DAYS = 7;
 const STILL_REASK_DAYS = 90;
 // Head-to-head meal cards (api 39, owner Nov 4): "Which do you like more: A or B?" for two meals of the same kind.
@@ -173,13 +173,14 @@ const POINTS_LOG_DAYS = 120; // pointsLog sends answers from this many days back
 const HELPED_OPTIONS = 'Cooked it; Helped; Not this time';
 const HELPED_EXPIRE_DAYS = 3;
 // Missions (Inbox step 3): "go check how much X we have" cards for the kids, every day.
-const MISSIONS_PER_KID = 2;      // fallback when there's only one kid
+const MISSIONS_PER_KID = 1;      // fallback when there's only one kid
 // The girls' race (owner, Nov 2): kids get more scoring cards than parents, and whoever is behind this week
 // (Mon–Sun points, counted when the day's cards are made) gets extra missions so the lead keeps changing.
 // Parents never get catch-up help. Shown on Inbox → How points work (state.points.race).
 // Dec 1 (owner: the girls' Inbox was mostly chores): at most 2 a day each. Whoever is behind still picks first and
 // her catch-up bonus still pays extra, she just doesn't get more chores.
-const KID_MISSIONS = { lead: 2, tied: 2, behind: 2 };
+// Dec 16 (owner: usage down, everyone felt swamped): 1 a day each.
+const KID_MISSIONS = { lead: 1, tied: 1, behind: 1 };
 const MISSION_KID_COOLDOWN = 14;  // the same kid isn't sent to check the same item again for this many days
 const MISSION_EXPIRE_DAYS = 2;     // a check goes stale fast; unanswered ones close
 const MISSION_RECHECK_DAYS = 3;    // skip items someone already looked at this recently
@@ -201,7 +202,7 @@ const SETTLE_STALE_DAYS = 7;       // a needed row untouched this long gets aske
 const SETTLE_CART_DAYS = 2;        // carted rows this long after the cart was filled: did the order come?
 const SETTLE_REASK_DAYS = 5;       // don't ask about the same row (or store order) again sooner
 const SETTLE_EXPIRE_DAYS = 3;      // unanswered settle cards close
-const SETTLE_PER_KID = 3;        // was 2 (Nov 2: more scoring cards for the girls)
+const SETTLE_PER_KID = 1;        // was 3 (Nov 2); 1 since the Dec 16 calm reset
 const SETTLE_PARENTS = 4;          // per day, shared by both parents
 const SETTLE_KID_OPTIONS = "It's here; Not here";
 const SETTLE_PARENT_OPTIONS = "Got it; Still need it; Don't need it";
@@ -513,7 +514,10 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      must-have, meal plan) skip items seen in SWEEP_RECHECK_DAYS (must-haves MISSION_RECHECK_DAYS), held items,
 //      and kids who had the item lately; it returns `lately` (skipped count). kind item always sends.
 //      addCartJob: no job for a store stores_ok marks blocked ({blocked: true}); Check all stores skips it.
-const API_VERSION = 84;
+// 85 = (owner, Dec 16: usage down, everyone felt swamped by questions) calm reset: fewer daily cards.
+//      KID_MISSIONS 1/1/1 and MISSIONS_PER_KID 1 (was 2), SETTLE_PER_KID 1 (was 3), STILL_PER_PERSON 1 a week (was 2),
+//      WHICH_PER_RUN 1 (was 3), INBOX_DAILY default 3 (was 6; Settings inbox_daily set to 3). Runbook §11 refill targets lowered.
+const API_VERSION = 85;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
 const TAKE_MIN_PLANNED = 4;    // a slot needs this many planned meals before Poppy says anything about it
@@ -525,7 +529,7 @@ const TAKE_OPTIONS_SLOT = 'Plan fewer of them; Keep planning them; Good to know'
 const TAKE_OPTIONS_WASTE = 'Stop buying it; Buy less; It’s fine';
 const ORDERED_DAYS = 3; // a row bought (order placed) this recently covers its item
 const OUT_KINDS = ['pickup', 'eatout'];
-const INBOX_DAILY = 6;
+const INBOX_DAILY = 3; // was 6; Dec 16 calm reset (Settings inbox_daily wins)
 // Cards answered today per person: the "(Name)" at the end of the answer, else the card's audience.
 function answeredToday(review, today) {
   const out = {};
@@ -2248,7 +2252,7 @@ function whichAudience(item, list) {
 
 // api 51: one "Which … at <store>?" card per item + store that has `option` rows and hasn't been asked. Runs on any
 // state call, but only after the cart runner set Settings options_new (so polling costs one small read).
-const WHICH_PER_RUN = 3, WHICH_MAX_CHOICES = 5;
+const WHICH_PER_RUN = 1, WHICH_MAX_CHOICES = 5; // was 3; Dec 16 calm reset (fewer "which product" questions)
 function whichCards() {
   const st = settingsMap();
   if (!String(st.options_new || '').trim()) return;
@@ -2550,7 +2554,7 @@ function pointsSummary(today) {
     const q = quickToday(today, 'check');
     everyone.forEach((p) => { const k = Object.keys(q).find((x) => x.trim().toLowerCase() === p.toLowerCase()); out.missionToday[p] = k ? q[k] : 0; });
   }
-  out.extra = { missions: KID_MISSIONS, settle: SETTLE_PER_KID, qa: '18–22' };
+  out.extra = { missions: KID_MISSIONS, settle: SETTLE_PER_KID, qa: '3–5' };
   return out;
 }
 
