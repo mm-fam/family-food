@@ -1229,3 +1229,4 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .ask-done.slim { flex-direction: row; justify-content: center; flex-wrap: wrap; padding: 20px 12px; gap: 8px; color: var(--muted); font-size: 14px; }
 .ask-done.slim .ask-done-mark { width: 24px; height: 24px; font-size: 14px; margin: 0; }
 .ask-done.slim .btn { flex-basis: 100%; max-width: 200px; }
+.gp-change { padding: 2px 14px; font-size: 13px; }

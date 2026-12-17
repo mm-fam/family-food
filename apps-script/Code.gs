@@ -27,6 +27,7 @@ const TABS = {
   points: 'Points',
   lunches: 'Lunches',
   schoolMenu: 'School Menu',
+  teamWeeks: 'Team Weeks', // api 87
 };
 
 // School lunches, buy or pack (api 78; a parent's 💡, Dec 5: "pull whether the girls buy or pack for lunch", then the
@@ -150,7 +151,8 @@ function missionCap() {
 // POINT_RULES as the app shows them, with the live daily limits on `other` and `check`.
 function pointRulesOut() {
   const caps = { other: quickCap(), check: missionCap() };
-  return POINT_RULES.map((x) => (caps[x.key] ? Object.assign({}, x, { cap: caps[x.key] }) : x));
+  const team = teamPointsOn();
+  return POINT_RULES.filter((x) => team || x.group !== 'team').map((x) => (caps[x.key] ? Object.assign({}, x, { cap: caps[x.key] }) : x));
 }
 // The scoring rules as the family reads them (Inbox → How points work). One line per way to score, in the
 // order shown; `key` is what Review points_why stores. Keep in step with POINTS and cardPoints().
@@ -167,6 +169,12 @@ const POINT_RULES = [
   { key: 'approve', icon: '✅', label: 'Handling a kid’s request: Approve or Skip, Plan it or Not now', pts: 1, to: 'you', group: 'family' },
   { key: 'helped_cooked', icon: '🧑‍🍳', label: 'Kitchen help: Cooked it', pts: POINTS.helped_cooked, to: 'kid', group: 'kitchen' },
   { key: 'helped_helped', icon: '🧑‍🍳', label: 'Kitchen help: Helped', pts: POINTS.helped_helped, to: 'kid', group: 'kitchen' },
+  // api 87: teamwork (Settings team_points = on; hidden and not awarded while off).
+  { key: 'team_start', icon: '🤝', label: 'Starting “plan the week together”', pts: 2, to: 'you', group: 'team' },
+  { key: 'team_ok', icon: '🤝', label: 'Looking over a shared week: Looks good or changing a night (once a week)', pts: 2, to: 'you', group: 'team' },
+  { key: 'team_set', icon: '✅', label: 'The week is set: everyone who planned it together', pts: 3, to: 'you', group: 'team' },
+  { key: 'vote', icon: '🗳', label: 'Voting in the family dinner vote', pts: 2, to: 'you', group: 'team' },
+  { key: 'vote_win', icon: '🏅', label: 'Your pick won the dinner vote', pts: 2, to: 'you', group: 'team' },
 ];
 POINT_RULES.forEach((x) => (x.group = x.group || 'inbox'));
 const POINTS_LOG_DAYS = 120; // pointsLog sends answers from this many days back
@@ -522,7 +530,14 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      week's dinners (Sun–Sat), school lunches and, for parents, the List; options Looks good / Plan dinners (parents),
 //      Pick a dinner / Pick my lunches / Looks good (kids). That Sunday makes no missions, settle cards, head-to-heads,
 //      Still love it? or Still eating? cards. Unanswered digests close after DIGEST_EXPIRE_DAYS. Scores as any card (1).
-const API_VERSION = 86;
+// 87 = (owner, Dec 16: "is there a way that I can do [Set the week] with [the other parent] through the app"; picked "plan the week
+//      together" and "family dinner vote", and "participating in these should earn points") 🤝 Plan the week together
+//      (Settings team_week = on): teamWeekStart / teamWeekOk, Team Weeks tab, week_plan cards, setPlan → teamChange;
+//      state.teamWeek. 🗳 Family dinner vote (Settings dinner_vote = on): Thursday dinner_vote cards for one open night
+//      next week, 3 meals, due Sunday 8 pm; most votes goes on the plan (resolveVote); replaces the 💭 Pick a meal nudge.
+//      Teamwork points (Settings team_points = on, off by default): team_start 2, team_ok 2, team_set 3, vote 2,
+//      vote_win 2 (group team). Off, both cards score as any card.
+const API_VERSION = 87;
 const DIGEST_EXPIRE_DAYS = 6;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
@@ -587,7 +602,7 @@ function cardStats(review, today, everyone) {
 }
 const WRITE_ACTIONS = ['add', 'update', 'addMeal', 'planSet', 'mealSave', 'itemSave', 'reviewAnswer', 'reviewPass', 'reviewLater',
   'listHave', 'listHold', 'requestOrder', 'cartJob', 'cartJobCancel', 'cartPush', 'cartRemove', 'stockLog', 'mealIdea',
-  'mealRequest', 'useSoon', 'feedback', 'voiceAdd', 'productPick', 'mealVote', 'missionsAsk', 'planCook'];
+  'mealRequest', 'useSoon', 'feedback', 'voiceAdd', 'productPick', 'mealVote', 'missionsAsk', 'planCook', 'teamWeekStart', 'teamWeekOk'];
 const BEST_MIN_PCT = 0.10, BEST_MIN_SAVE = 0.50, BEST_FRESH_DAYS = 30;
 const MEAT_QTY_MAX = 3; // api 35: Meals meat_qty, 1-3 of each meat per meal
 const RHYTHM_DAYS = 365; // buying rhythm (avg_days) uses purchases from the last year
@@ -667,6 +682,8 @@ function handle(req) {
     productPick: () => withLock(() => productPick(req)),
     mealVote: () => withLock(() => mealVote(req)),
     missionsAsk: () => withLock(() => missionsAsk(req)),
+    teamWeekStart: () => withLock(() => teamWeekStart(req)), // api 87
+    teamWeekOk: () => withLock(() => teamWeekOk(req)),
   };
   const fn = actions[req.action];
   if (!fn) return reply({ ok: false, error: 'unknown_action' });
@@ -965,6 +982,7 @@ function buildState() {
     schoolMenu: schoolMenuState(today),           // api 79
     lunchSchools: lunchSchools(settings),         // api 79
     points: pointsSummary(today),
+    teamWeek: teamWeekOn(settings) ? teamOut(teamRound(today)) : null, // api 87
     settings: {
       parents: String(settings.parents || '').split(',').map((s) => s.trim()).filter(String),
       kids: String(settings.kids || '').split(',').map((s) => s.trim()).filter(String),
@@ -979,6 +997,7 @@ function buildState() {
       inbox_daily: settings.inbox_daily === '' || settings.inbox_daily == null ? INBOX_DAILY : Number(settings.inbox_daily) || 0,
       item_parent: String(settings.item_parent || '').trim(),
       kid_suggest_slots: kidSuggestSlots(settings),
+      team_week: teamWeekOn(settings), dinner_vote: dinnerVoteOn(settings), team_points: teamPointsOn(settings), // api 87
       stores_checked: settings.stores_checked instanceof Date ? Utilities.formatDate(settings.stores_checked, scriptTz(), "yyyy-MM-dd'T'HH:mm:ss") : String(settings.stores_checked || ''),
     },
   };
@@ -1538,6 +1557,8 @@ function setPlan(req) {
   const plan = readTab(TABS.plan);
   const slot = SLOTS.indexOf(String(req.slot || '').toLowerCase()) >= 0 ? String(req.slot).toLowerCase() : 'dinner';
   const existing = plan.find((p) => planDate(p) === date && planSlot(p) === slot);
+  const mealOf = slot === 'dinner' ? mealIndex() : {};
+  const before = slot === 'dinner' ? spotLabel(existing, mealOf) : ''; // api 87: for a shared week's change line
   const fields = { week_of: "'" + weekOf(date), day: DAY_NAMES[new Date(date + 'T12:00:00').getDay()], date: "'" + date };
   if (headers(TABS.plan).indexOf('slot') >= 0) fields.slot = slot;
   const note = req.note === undefined ? null : String(req.note || '');
@@ -1575,7 +1596,11 @@ function setPlan(req) {
   }
   // api 72; api 74: only when what's in the spot changes, so a "something else" suggestion outlives a note edit.
   if (keep && changed && (what.meal_id || itemId || out)) closeSuggestions(date, slot, String(req.by || ''));
-  return { date: date, day: fields.day, slot: slot };
+  // api 87: a planned night closes its dinner vote; a parent's change in a shared week goes to the other parent.
+  if (keep && changed && (what.meal_id || itemId || out)) voteSpotPlanned(date, slot, String(req.by || ''));
+  const after = slot === 'dinner' && keep ? spotLabel({ meal_id: what.meal_id, item_id: itemId, out: out }, mealOf) : '';
+  const team = slot === 'dinner' ? teamChange(date, slot, String(req.by || ''), before, after) : null;
+  return { date: date, day: fields.day, slot: slot, team: team };
 }
 
 // api 65: places we've picked up from or eaten out at, most recent first (for quick picks in the day sheet).
@@ -2141,7 +2166,11 @@ function answerReview(req) {
   const unmapped = r.type === 'unmapped' ? unmappedAnswer(r, answer, who) : null;
   const sameKind = r.type === 'same_kind' ? sameKindAnswer(r, answer, who) : r.type === 'kind' ? kindAnswer(r, answer, who) : null;
   if (lock) setPlan({ date: lock.date, slot: lock.slot, meal_id: lock.meal_id, note: '', by: who, asked_by: String(r.asked_by || '') });
-  return { id: r.id, points: pts, why: why, locked: lock, notHad: notHad, mission: mission, settled: settled, best: best, voice: voice, subbed: subbed, which: which, sameKind: sameKind, take: take, unmapped: unmapped };
+  // api 87: 🤝 a shared week's Looks good; 🗳 a dinner vote (decided once every kid has voted).
+  const tm = String(r.detail).match(/\((T\d{3,})\)/);
+  const team = r.type === 'week_plan' && tm && /^looks good/i.test(answer) ? teamOk(teamRows().find((x) => x.id === tm[1]), who) : null;
+  const voted = r.type === 'dinner_vote' ? voteAnswered(r) : null;
+  return { id: r.id, team: team, voted: voted, points: pts, why: why, locked: lock, notHad: notHad, mission: mission, settled: settled, best: best, voice: voice, subbed: subbed, which: which, sameKind: sameKind, take: take, unmapped: unmapped };
 }
 
 // api 61: "Not what we had" on a card about a meal we just had. Finds that night's Plan row (the card's date if it
@@ -2345,6 +2374,8 @@ function pointsWhy(r, answer) {
   const t = String(r.type || '').toLowerCase();
   const d = String(r.detail || '');
   if (!a || a === 'skip') return '';
+  if (t === 'week_plan') return teamPointsOn() ? '' : 'other'; // api 87: with team points on, the ledger pays (team_ok)
+  if (t === 'dinner_vote') return teamPointsOn() ? 'vote' : 'other';
   if (t === 'meal_request') return /^cancel/.test(a) ? '' : 'approve';
   if (t === 'suggest' && !/^picked/.test(a)) return ''; // api 73: only a real pick scores
   if (t === 'have_check') return 'approve'; // a parent's Plan it / Not now; a kid cancelling scores nothing
@@ -3200,6 +3231,10 @@ function dailyCards() {
       }
     });
 
+    // api 87: shared weeks that are over end; dinner votes past their due time are counted.
+    if (tab(TABS.teamWeeks)) teamTidy(today);
+    votesDue();
+
     // Away (api 71): close the kids' open "go look" cards; they come back after the trip.
     const away = awayNow();
     if (away) review.forEach((r) => {
@@ -3294,7 +3329,9 @@ function dailyCards() {
 
     // api 73: 💭 Pick a meal for the girls (Thu + Mon) and 📊 Poppy's take for the parents (Thu), before Waste learning so a
     // Thursday's toss finding comes with Stop buying it.
-    if (!away) makeSuggestNudge(today, kids, review, plan).forEach((m) => add(m));
+    // api 87: with the 🗳 family dinner vote on, the vote is the girls' weekly dinner pick (no 💭 Pick a meal card).
+    if (!away && !dinnerVoteOn(st)) makeSuggestNudge(today, kids, review, plan).forEach((m) => add(m));
+    if (!away) makeDinnerVote(today, kids, review, plan, meals, st).forEach((m) => add(m));
     makeTake(today, review, plan, mealOf).forEach((m) => add(m));
 
     // Waste learning: tossed the same thing twice lately → ask the parents to buy less (see makeWaste).
@@ -4163,6 +4200,279 @@ function makeDigest(today, everyone, kids, review, plan, mealOf, st) {
     out.push({ type: 'digest', audience: who, asked_by: 'Poppy', detail: lines.join('\n') + '\nOptions: ' + opts.join('; ') });
   });
   return out;
+}
+
+/* ---------------------------------------------------------------- 🤝 plan the week together + 🗳 dinner vote (api 87) */
+// Owner, Dec 16: "is there a way that I can do [Set the week] with [the other parent] through the app and not having to just sit down
+// with her in person?" and "Go with 1 and 2. Also participating in these should earn points somehow."
+//   🤝 Plan the week together (Settings team_week = on): a parent taps "Plan this week with …" on Poppy's game plan.
+//   A Team Weeks row holds the round: the 7 days from that day, every parent as a member, who has said Looks good.
+//   The other parent gets a week_plan card (the week's dinners; Looks good / Change a night). A member changing a
+//   dinner in that week counts as their Looks good and sends everyone else a card with the change. Once every member
+//   has said Looks good the week is set; the round ends after its 7 days.
+//   🗳 Family dinner vote (Settings dinner_vote = on; it is "kid dinner night" too): Thursdays each kid gets a
+//   dinner_vote card for one open dinner next week with 3 meals to pick from, due Sunday 8 pm. When every kid has voted,
+//   or at the first app open after it's due, the most votes wins and goes on the plan (planned_by Poppy, asked_by the
+//   kids who picked it). Ties go to the meal the kids rate higher, then the one we've had least lately. A parent
+//   planning that night first closes the vote. While it's on, the Thursday / Monday 💭 Pick a meal card doesn't go out.
+//   Points (Settings team_points = on; off until the owner says go): the 🤝 / 🗳 rules in POINT_RULES (group team).
+//   Off, these cards score like any card (1) and nothing goes in the ledger.
+const TEAM_HEAD = ['id', 'start', 'by', 'members', 'oks', 'changes', 'status', 'created', 'set_at'];
+const TEAM_DAYS = 7;
+const VOTE_CHOICES = 3;
+const VOTE_FRESH_DAYS = 14; // a meal we had this recently isn't offered
+const VOTE_REOFFER_DAYS = 13; // a meal offered in a vote this recently isn't offered again
+const flagOn = (st, k) => /^(on|yes|1|true)$/i.test(String((st || settingsMap())[k] || '').trim());
+const teamWeekOn = (st) => flagOn(st, 'team_week');
+const dinnerVoteOn = (st) => flagOn(st, 'dinner_vote');
+const teamPointsOn = (st) => flagOn(st, 'team_points');
+const jsonOr = (v, d) => { try { return v ? JSON.parse(String(v)) : d; } catch (e) { return d; } };
+function teamAward(to, why, ref, by, note) { return teamPointsOn() ? awardPoints(to, why, ref, by, note) : 0; }
+function parentNames() { return String(settingsMap().parents || '').split(',').map((x) => x.trim()).filter(String); }
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+function teamRows() {
+  return tab(TABS.teamWeeks) ? readTab(TABS.teamWeeks).map((r) => Object.assign(r, {
+    start: String(stampOf(r.start)).slice(0, 10), members: String(r.members || '').split(';').map((x) => x.trim()).filter(String),
+    oks: jsonOr(r.oks, {}), changes: jsonOr(r.changes, []),
+  })) : [];
+}
+// The round for this week: the newest open or set round whose 7 days include today.
+function teamRound(today) {
+  const t = today || isoDate(new Date());
+  return teamRows().filter((r) => (r.status === 'open' || r.status === 'set') && r.start <= t && addDays(r.start, TEAM_DAYS - 1) >= t)
+    .sort((a, b) => (String(a.id) < String(b.id) ? 1 : -1))[0] || null;
+}
+function teamSave(r, fields) {
+  const f = Object.assign({}, fields);
+  if (f.oks) f.oks = JSON.stringify(f.oks);
+  if (f.changes) f.changes = JSON.stringify(f.changes);
+  setFields(TABS.teamWeeks, r._row, f);
+}
+function teamOut(r) {
+  if (!r) return null;
+  const ok = {}; r.members.forEach((m) => (ok[m] = !!r.oks[m]));
+  return { id: r.id, start: r.start, end: addDays(r.start, TEAM_DAYS - 1), by: String(r.by || ''), members: r.members, ok: ok,
+    changes: r.changes.slice(-5), status: String(r.status), set_at: String(stampOf(r.set_at) || '') };
+}
+// What's in a dinner spot, as words ('' = open).
+function spotLabel(p, mealOf) {
+  if (!p) return '';
+  const out = String(p.out || '').trim().toLowerCase();
+  const label = p.meal_id && mealOf[p.meal_id] ? mealOf[p.meal_id].name : out === 'eatout' ? 'Eat out' : out === 'pickup' ? 'Pick-up' : p.item_id ? readItemName(p.item_id) : '';
+  return optionName(label);
+}
+function mealIndex() { const m = {}; readTab(TABS.meals).forEach((x) => (m[x.id] = x)); return m; }
+
+// A week_plan card's text: what happened, the week's dinners, the last few changes.
+function teamCardDetail(r, intro) {
+  const dinners = digestDinners(r.start, readTab(TABS.plan), mealIndex());
+  const dates = Object.keys(dinners).sort();
+  const planned = dates.filter((d) => dinners[d] && dinners[d] !== 'away'), open = dates.filter((d) => !dinners[d]);
+  const lines = [intro + ' (' + r.id + ')'];
+  lines.push('🍽 ' + (planned.length ? planned.map((d) => DG_DAY(d) + ' ' + dinners[d]).join(', ') + '.' : 'No dinners planned yet.') +
+    (open.length ? ' Open: ' + open.map(DG_DAY).join(', ') + '.' : ' Every night is set.'));
+  r.changes.slice(-3).forEach((c) => lines.push('🔁 ' + c));
+  return lines.join('\n') + '\nOptions: Looks good; Change a night';
+}
+function teamCards(r, open) {
+  return readTab(TABS.review).filter((x) => x.type === 'week_plan' && String(x.detail).indexOf('(' + r.id + ')') >= 0 && (!open || x.status === 'open'));
+}
+function addCard(o) {
+  const review = readTab(TABS.review);
+  ensureColumn(TABS.review, 'asked_by');
+  const id = 'r' + String(nextIdNum(review)).padStart(3, '0');
+  appendObj(TABS.review, Object.assign({ id: id, created: nowStamp(), status: 'open', answer: '' }, o));
+  return id;
+}
+// Give `who` a card about the round (update their open one instead of adding a second).
+function teamCardFor(r, who, intro, by) {
+  const detail = teamCardDetail(r, intro);
+  const mine = teamCards(r, true).find((x) => sameName(x.audience, who));
+  if (mine) { setFields(TABS.review, mine._row, { detail: detail, asked_by: by }); return mine.id; }
+  return addCard({ type: 'week_plan', audience: who, asked_by: by, detail: detail });
+}
+
+// teamWeekStart: a parent starts planning the 7 days from today with the other parent(s).
+function teamWeekStart(req) {
+  if (!teamWeekOn()) throw new Error('Planning together isn’t turned on');
+  if (isKid(req.by)) throw new Error('A parent starts the week');
+  const members = parentNames();
+  const by = members.find((m) => sameName(m, req.by));
+  if (!by || members.length < 2) throw new Error('Planning together needs two parents');
+  const today = isoDate(new Date());
+  const cur = teamRound(today);
+  if (cur && cur.status === 'open' && cur.start === today) return teamOut(cur);
+  if (cur) { // a new round replaces this week's
+    teamSave(cur, { status: 'replaced' });
+    ensureColumn(TABS.review, 'outcome');
+    teamCards(cur, true).forEach((x) => setFields(TABS.review, x._row, { status: 'closed', outcome: 'replaced' }));
+  }
+  let sh = tab(TABS.teamWeeks);
+  if (!sh) { sh = SpreadsheetApp.getActive().insertSheet(TABS.teamWeeks); sh.appendRow(TEAM_HEAD); sh.setFrozenRows(1); }
+  const id = nextId(readTab(TABS.teamWeeks), 'id', 'T', 3);
+  const oks = {}; oks[by] = nowStamp();
+  appendObj(TABS.teamWeeks, { id: id, start: "'" + today, by: by, members: members.join(';'), oks: JSON.stringify(oks), changes: '[]', status: 'open', created: "'" + nowStamp(), set_at: '' });
+  const r = teamRows().find((x) => x.id === id);
+  members.filter((m) => m !== by).forEach((m) => teamCardFor(r, m, '🤝 ' + by + ' set up the week (' + shortMD(today) + ' – ' + shortMD(addDays(today, TEAM_DAYS - 1)) + '). Look it over? Swap any night you like.', by));
+  teamAward(by, 'team_start', id, by, 'started the week ' + id);
+  return teamOut(r);
+}
+
+// Someone says the week looks good (their card, or the game plan's button).
+function teamOk(r, who) {
+  if (!r || r.status !== 'open') return r ? teamOut(r) : null;
+  const name = r.members.find((m) => sameName(m, who));
+  if (!name) return teamOut(r);
+  if (!r.oks[name]) r.oks[name] = nowStamp();
+  teamSave(r, { oks: r.oks });
+  teamAward(name, 'team_ok', r.id, name, 'looked over the week ' + r.id);
+  if (r.members.every((m) => r.oks[m])) teamSet(r);
+  return teamOut(r);
+}
+function teamSet(r) {
+  r.status = 'set';
+  teamSave(r, { status: 'set', set_at: "'" + nowStamp() });
+  ensureColumn(TABS.review, 'outcome');
+  teamCards(r, true).forEach((x) => setFields(TABS.review, x._row, { status: 'closed', outcome: 'week set' }));
+  r.members.forEach((m) => teamAward(m, 'team_set', r.id, m, 'set the week together ' + r.id));
+}
+function teamWeekOk(req) {
+  const r = teamRound();
+  if (!r || r.status !== 'open') throw new Error('No week waiting for a look');
+  const who = r.members.find((m) => sameName(m, req.by));
+  if (!who) throw new Error('Only the parents plan the week');
+  ensureColumn(TABS.review, 'outcome');
+  teamCards(r, true).filter((x) => sameName(x.audience, who)).forEach((x) => setFields(TABS.review, x._row, { status: 'closed', outcome: 'looked over in the game plan (' + who + ')' }));
+  return teamOk(r, who);
+}
+// setPlan hook: a member changing a dinner in the round's week. Their change is their Looks good; everyone else
+// gets a card with it and has to look again.
+function teamChange(date, slot, by, before, after) {
+  if (slot !== 'dinner' || before === after || !teamWeekOn()) return null;
+  const r = teamRound();
+  if (!r || date < r.start || date > addDays(r.start, TEAM_DAYS - 1)) return null;
+  const who = r.members.find((m) => sameName(m, by));
+  if (!who) return null;
+  r.changes.push(who + ': ' + DG_DAY(date) + ' ' + (before || 'open') + ' → ' + (after || 'open'));
+  if (r.status === 'set') r.status = 'open';
+  r.members.forEach((m) => (r.oks[m] = m === who ? nowStamp() : ''));
+  teamSave(r, { oks: r.oks, changes: r.changes, status: r.status, set_at: '' });
+  teamAward(who, 'team_ok', r.id, who, 'changed the week ' + r.id);
+  ensureColumn(TABS.review, 'outcome');
+  teamCards(r, true).filter((x) => sameName(x.audience, who)).forEach((x) => setFields(TABS.review, x._row, { status: 'closed', outcome: 'changed a night (' + who + ')' }));
+  r.members.filter((m) => m !== who).forEach((m) => teamCardFor(r, m, '🤝 ' + who + ' changed the week. Still look good?', who));
+  return teamOut(r);
+}
+// dailyCards: rounds whose 7 days are over end; their open cards close.
+function teamTidy(today) {
+  ensureColumn(TABS.review, 'outcome');
+  teamRows().forEach((r) => {
+    if (r.status !== 'open' || addDays(r.start, TEAM_DAYS - 1) >= today) return;
+    teamSave(r, { status: 'ended' });
+    teamCards(r, true).forEach((x) => setFields(TABS.review, x._row, { status: 'closed', outcome: 'week over' }));
+  });
+}
+
+// 🗳 The night a vote card is about, and its meals in option order.
+const voteNight = (r) => (String(r.detail || '').match(/\((\d{4}-\d\d-\d\d)\)/) || [])[1] || '';
+const voteMeals = (r) => (String(r.detail || '').match(/\((m\d{2,})\)/g) || []).map((x) => x.slice(1, -1));
+function kidScore(stats, id, kids) {
+  const v = kids.map((k) => VOTE_SCORE[(stats[id] || { voters: {} }).voters[k]]).filter(Boolean);
+  return v.length ? v.reduce((a, b) => a + b, 0) / v.length : 2.5;
+}
+// Three dinners for the vote: ones we know, that fit every kid, not had or planned lately, not just offered.
+function voteChoices(meals, kids, review, night, today) {
+  const stats = mealStats(meals, today);
+  const style = eatStyle(), flags = mealFlags(meals, readTab(TABS.items));
+  const lately = {};
+  review.forEach((r) => {
+    if (r.type !== 'dinner_vote' || !r.created || daysBetween(String(stampOf(r.created)).slice(0, 10), today) > VOTE_REOFFER_DAYS) return;
+    voteMeals(r).forEach((id) => (lately[id] = true));
+  });
+  const kindOf = (m) => (SLOTS.indexOf(String(m.kind || '').toLowerCase()) >= 0 ? String(m.kind).toLowerCase() : 'dinner');
+  const wk = Math.floor(new Date(today + 'T12:00:00').getTime() / (7 * 86400000));
+  return meals.filter((m) => {
+    const s = stats[m.id];
+    if (kindOf(m) !== 'dinner' || !s || lately[m.id] || !(s.made > 0 || Object.keys(s.voters).length)) return false;
+    if (kids.some((k) => clashWhy(flags, style, m.id, k))) return false;
+    if (s.last && daysBetween(s.last, night) < VOTE_FRESH_DAYS) return false;
+    if (s.next && s.next <= addDays(night, 7)) return false;
+    return kidScore(stats, m.id, kids) >= 2.5;
+  }).map((m, i) => ({ m: m, score: kidScore(stats, m.id, kids), last: stats[m.id].last || '', spin: (i * 37 + wk * 11) % 23 }))
+    .sort((a, b) => b.score - a.score || (a.last < b.last ? -1 : a.last > b.last ? 1 : 0) || a.spin - b.spin)
+    .slice(0, 8).sort((a, b) => a.spin - b.spin).slice(0, VOTE_CHOICES).map((x) => x.m);
+}
+function makeDinnerVote(today, kids, review, plan, meals, st) {
+  if (!dinnerVoteOn(st) || !kids.length || new Date(today + 'T12:00:00').getDay() !== 4) return [];
+  const monday = addDays(today, 4), sunday = addDays(monday, 6);
+  if (review.some((r) => r.type === 'dinner_vote' && voteNight(r) >= monday && voteNight(r) <= sunday)) return [];
+  const taken = {};
+  plan.forEach((p) => { if (planSlot(p) === 'dinner' && (p.meal_id || p.item_id || String(p.out || '').trim() || String(p.note || '').trim())) taken[planDate(p)] = true; });
+  let night = '';
+  for (let k = 1; k <= 7 && !night; k++) { const d = addDays(monday, k % 7); if (!taken[d] && !awayDay(d)) night = d; } // Tue first, Mon last
+  if (!night) return [];
+  const pick = voteChoices(meals, kids, review, night, today);
+  if (pick.length < 2) return [];
+  const due = addDays(monday, -1) + 'T' + SUGGEST_DUE_HOUR + ':00';
+  ensureColumn(TABS.review, 'due_at');
+  const names = pick.map((m) => optionName(m.name));
+  return kids.map((kid) => ({
+    type: 'dinner_vote', audience: kid, asked_by: 'Poppy', due_at: "'" + due,
+    detail: '🗳 Family dinner vote! What should we have for dinner on ' + shortMD(night) + '? Most votes wins and goes on the plan. ' +
+      pick.map((m) => '(' + m.id + ')').join(' ') + ' (' + night + ') Options: ' + names.join('; '),
+  }));
+}
+// Count the votes for a night and plan the winner (unless that night is planned already).
+function resolveVote(night, why) {
+  const meals = mealIndex();
+  const cards = readTab(TABS.review).filter((r) => r.type === 'dinner_vote' && voteNight(r) === night);
+  if (!cards.length) return null;
+  const ids = voteMeals(cards[0]);
+  const idOf = (a) => { const t = String(a || '').replace(/\s*\([^()]*\)\s*$/, '').trim().toLowerCase(); return ids.find((id) => meals[id] && optionName(meals[id].name).toLowerCase() === t) || ''; };
+  const votes = {};
+  cards.forEach((c) => { if (c.status !== 'answered') return; const id = idOf(c.answer); if (id) (votes[id] = votes[id] || []).push(String(c.audience)); });
+  ensureColumn(TABS.review, 'outcome');
+  cards.filter((c) => c.status === 'open').forEach((c) => setFields(TABS.review, c._row, { status: 'closed', outcome: 'vote closed' + (why ? ' (' + why + ')' : '') }));
+  const tally = Object.keys(votes);
+  if (!tally.length) return { night: night, winner: '', votes: 0 };
+  const today = isoDate(new Date());
+  const stats = mealStats(Object.keys(meals).map((k) => meals[k]), today);
+  const kids = String(settingsMap().kids || '').split(',').map((x) => x.trim()).filter(String);
+  tally.sort((a, b) => votes[b].length - votes[a].length || kidScore(stats, b, kids) - kidScore(stats, a, kids) ||
+    ((stats[a] || {}).last || '').localeCompare((stats[b] || {}).last || '') || ids.indexOf(a) - ids.indexOf(b));
+  const win = tally[0];
+  const name = optionName(meals[win].name);
+  cards.filter((c) => c.status === 'answered').forEach((c) => setFields(TABS.review, c._row, { outcome: 'won: ' + name }));
+  if (planInSpot(night, 'dinner')) return { night: night, winner: win, planned: false, votes: votes[win].length };
+  setPlan({ date: night, slot: 'dinner', meal_id: win, note: '', by: 'Poppy', asked_by: votes[win].join('; ') });
+  votes[win].forEach((k) => teamAward(k, 'vote_win', 'vote:' + night, 'Poppy', name + ' won the dinner vote'));
+  return { night: night, winner: win, planned: true, votes: votes[win].length };
+}
+// After a vote: once every kid has voted, it's decided.
+function voteAnswered(r) {
+  const night = voteNight(r);
+  if (!night) return null;
+  const cards = readTab(TABS.review).filter((x) => x.type === 'dinner_vote' && voteNight(x) === night);
+  return cards.every((x) => x.status !== 'open') ? resolveVote(night, 'everyone voted') : null;
+}
+// dailyCards: votes past their due time are counted.
+function votesDue() {
+  const now = normStamp(nowStamp()), done = {};
+  readTab(TABS.review).forEach((r) => {
+    if (r.type !== 'dinner_vote' || r.status !== 'open' || !r.due_at || done[voteNight(r)]) return;
+    if (normStamp(stampOf(r.due_at)) > now) return;
+    done[voteNight(r)] = true;
+    resolveVote(voteNight(r), 'due');
+  });
+}
+// setPlan hook: someone planned that night before the vote finished, so the vote closes.
+function voteSpotPlanned(date, slot, by) {
+  if (slot !== 'dinner' || by === 'Poppy') return;
+  ensureColumn(TABS.review, 'outcome');
+  readTab(TABS.review).forEach((r) => {
+    if (r.type === 'dinner_vote' && r.status === 'open' && voteNight(r) === date) setFields(TABS.review, r._row, { status: 'closed', outcome: 'spot planned (' + by + ')' });
+  });
 }
 
 function makeSuggestNudge(today, kids, review, plan) {

@@ -1235,3 +1235,88 @@ test('🗓 Sunday digest: one card each on Sundays, in place of that day\'s ques
   assert.strictEqual(r.ok, true, r.error);
   assert.strictEqual(r.result.points, 1);
 });
+
+test('🤝 plan the week together: start, change a night, both say Looks good (api 87)', () => {
+  const iso = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const today = iso(new Date());
+  const t = tabs();
+  t.Settings.push(['team_week', 'on'], ['team_points', 'on']);
+  t.Meals.push(['m02', 'Tacos', 'i006', '', 'dinner', '', ''], ['m03', 'Chili', '', '', 'dinner', '', '']);
+  t.Plan.push(['wk', '', 'm02', today, 'dinner', '', '']);
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  // Off by default for everyone else; a kid can't start it.
+  assert.match(String(b.call({ action: 'teamWeekStart', pass: PASS, by: 'Kim' }).error), /parent/);
+  let r = b.call({ action: 'teamWeekStart', pass: PASS, by: 'Pat' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.state.teamWeek.status, 'open');
+  assert.deepStrictEqual(r.state.teamWeek.ok, { Pat: true, Sam: false });
+  let card = rows(b, 'Review').map((x, i) => i && x).filter(Boolean).find((x) => x[2] === 'week_plan');
+  assert.ok(card, 'the other parent gets a card');
+  assert.strictEqual(card[6], 'Sam');
+  assert.match(card[3], /^🤝 Pat set up the week .* \(T001\)\n🍽 .*Tacos.*\nOptions: Looks good; Change a night$/s);
+  // Sam changes tonight: Sam's change is Sam's OK, Pat now has to look again.
+  r = b.call({ action: 'planSet', pass: PASS, by: 'Sam', date: today, slot: 'dinner', meal_id: 'm03' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.deepStrictEqual(r.state.teamWeek.ok, { Pat: false, Sam: true });
+  assert.match(r.state.teamWeek.changes[0], /^Sam: \w{3} Tacos → Chili$/);
+  const patCard = r.state.review.find((x) => x.type === 'week_plan' && x.audience === 'Pat' && x.status === 'open');
+  assert.ok(patCard && /Sam changed the week/.test(patCard.detail), 'Pat gets the change');
+  r = b.call({ action: 'reviewAnswer', pass: PASS, by: 'Pat', id: patCard.id, answer: 'Looks good (Pat)' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.team.status, 'set');
+  // Points: start 2 + looked over 2 + set 3 for Pat; change 2 + set 3 for Sam.
+  const pts = rows(b, 'Points').slice(1);
+  const sum = (who) => pts.filter((x) => x[1] === who && /^team_/.test(x[3])).reduce((a, x) => a + Number(x[2]), 0);
+  assert.strictEqual(sum('Pat'), 7);
+  assert.strictEqual(sum('Sam'), 5);
+});
+
+test('🤝 teamwork points stay off until team_points is on (api 87)', () => {
+  const t = tabs();
+  t.Settings.push(['team_week', 'on']);
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  const r = b.call({ action: 'teamWeekStart', pass: PASS, by: 'Pat' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(rows(b, 'Points').slice(1).filter((x) => /^team_|^vote/.test(x[3])).length, 0);
+  assert.ok(!r.state.points.rules.some((x) => x.group === 'team'), 'no Teamwork rules on the points sheet');
+  // Planning together off: no game-plan block data and no starting.
+  const b2 = fresh();
+  assert.strictEqual(b2.call({ action: 'state', pass: PASS, by: 'Pat' }).state.teamWeek, null);
+  assert.ok(b2.call({ action: 'teamWeekStart', pass: PASS, by: 'Pat' }).error);
+});
+
+test('🗳 family dinner vote: Thursday cards, one open night next week, winner goes on the plan (api 87)', () => {
+  const add = (d, n) => new Date(new Date(d + 'T12:00:00').getTime() + n * 86400000).toISOString().slice(0, 10);
+  const thu = '2026-12-17'; // a Thursday
+  const t = tabs();
+  t.Settings.push(['dinner_vote', 'on'], ['team_points', 'on']);
+  t.Meals.push(['m02', 'Tacos', '', '', 'dinner', '', ''], ['m03', 'Chili', '', '', 'dinner', '', ''], ['m04', 'Pasta', '', '', 'dinner', '', ''], ['m05', 'Soup', '', '', 'dinner', '', '']);
+  ['m02', 'm03', 'm04'].forEach((m, i) => t.Review.push(['r0' + (10 + i), '2026-11-01T10:00:00', 'vote', 'How do you feel about it? (' + m + ')', 'answered', '😍 (Kim)', 'Kim', '', '', '', '', '', '', '', '', '', '']));
+  t.Review.push(['r020', '2026-11-01T10:00:00', 'vote', 'How do you feel about it? (m05)', 'answered', '👎 (Lee)', 'Lee', '', '', '', '', '', '', '', '', '', '']);
+  // Tue is planned, so the vote is for Wed.
+  t.Plan.push(['wk', '', 'm02', add(thu, 5), 'dinner', '', '']);
+  const b = loadBackend(t, { FAMILY_PASSCODE: PASS });
+  const meals = b.readTab('Meals'), plan = b.readTab('Plan'), review = b.readTab('Review'), st = b.settingsMap();
+  assert.strictEqual(b.makeDinnerVote(add(thu, 1), ['Kim', 'Lee'], review, plan, meals, st).length, 0, 'only on Thursdays');
+  const cards = b.makeDinnerVote(thu, ['Kim', 'Lee'], review, plan, meals, st);
+  assert.strictEqual(cards.length, 2);
+  assert.match(cards[0].detail, /^🗳 Family dinner vote! What should we have for dinner on Wed \d+\/\d+\? .* \(2026-12-23\) Options: /);
+  assert.ok(!/Soup/.test(cards[0].detail), 'a meal a kid dislikes is left out');
+  assert.ok(!/\(m02\)/.test(cards[0].detail), 'a meal already planned that week is left out');
+  const opts = cards[0].detail.split('Options: ')[1].split('; ');
+  assert.strictEqual(opts.length, 2);
+  // Off: no cards.
+  const t2 = tabs(); const b2 = loadBackend(t2, { FAMILY_PASSCODE: PASS });
+  assert.strictEqual(b2.makeDinnerVote(thu, ['Kim', 'Lee'], [], [], b2.readTab('Meals'), b2.settingsMap()).length, 0);
+  // Both vote for the same dinner: it's decided and planned for Wed.
+  cards.forEach((c, i) => b.appendObj('Review', Object.assign({ id: 'r9' + (10 + i), created: thu + 'T07:00:00', status: 'open', answer: '' }, c)));
+  let r = b.call({ action: 'reviewAnswer', pass: PASS, by: 'Kim', id: 'r910', answer: opts[1] + ' (Kim)' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.voted, null, 'not decided until everyone votes');
+  assert.strictEqual(r.result.points, 2);
+  r = b.call({ action: 'reviewAnswer', pass: PASS, by: 'Lee', id: 'r911', answer: opts[1] + ' (Lee)' });
+  assert.strictEqual(r.result.voted.planned, true);
+  const wed = r.state.plan.find((p) => String(p.date).slice(0, 10) === '2026-12-23' && p.slot === 'dinner');
+  assert.ok(wed && wed.meal_id === r.result.voted.winner, 'the winner is on the plan');
+  assert.strictEqual(rows(b, 'Points').slice(1).filter((x) => x[3] === 'vote_win').length, 2);
+});

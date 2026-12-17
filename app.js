@@ -1727,7 +1727,9 @@
   // need, meals and lunches, the girls' requests, and the carts. Every tap saves at once; the step-by-step walk is one tap
   // away. Poppy never checks out.
   const canGamePlanScreen = () => Number(D().api || 0) >= 81; // the screen works on today's backend…
-  const canGamePlan = () => Number(D().api || 0) >= 82;       // …Poppy's read from Claude needs api 82
+  const canGamePlan = () => Number(D().api || 0) >= 82;
+  // 🤝 Plan the week together (api 87, Settings team_week): one parent starts, the other looks it over or swaps a night.
+  const canTeam = () => Number(D().api || 0) >= 87 && !!(D().settings || {}).team_week;       // …Poppy's read from Claude needs api 82
   const GP_FRESH_MS = 30 * 60 * 1000;
   function gamePlanLoad(force) {
     if (!canGamePlan() || !amParent()) return;
@@ -1788,6 +1790,8 @@
     h += '<div class="gp-read' + (ai ? ' ai' : '') + '">' + lines.map((l) => '<p>' + esc(l) + '</p>').join('') +
       (g.loading ? '<p class="gp-wait">Poppy is looking over the week…</p>' : '') +
       (canGamePlan() && !g.loading && r.why !== 'no_key' ? '<button class="link-btn gp-again" data-act="gp-refresh">' + (ai ? '↻ Look again' : '↻ Ask Poppy') + '</button>' : '') + '</div>';
+    // 1b. 🤝 Plan the week together (api 87).
+    h += gpTeamHtml();
     // 2. Ideas (Claude).
     const ideas = ai ? (r.ideas || []) : [];
     h += sec('💡 Things to think about', ideas.map(gpIdeaRow).join(''));
@@ -1831,6 +1835,32 @@
     h += '<div class="gp-foot">' + (canSlots() ? '<button class="link-btn" data-act="open-hearth" data-v="this">→ Send the week to Hearth</button> · ' : '') +
       '<button class="link-btn" data-act="gp-walk">Walk me through it step by step</button></div>';
     return h + '</div>';
+  }
+
+  /* 🤝 Plan the week together (api 87, owner Dec 16: do Set the week "with [the other parent] through the app, and not
+     having to just sit down with her in person"). Parents only. Start it here; the other parent gets an Inbox card with the
+     week's dinners, can say Looks good or change a night, and every change goes back to the other one. The week is set
+     once everybody's said Looks good. */
+  function gpTeamHtml() {
+    if (!canTeam() || !amParent()) return '';
+    const P = (D().settings || {}).parents || [];
+    if (P.length < 2) return '';
+    const others = P.filter((p) => String(p).toLowerCase() !== String(S.me).toLowerCase());
+    const t = D().teamWeek;
+    const head = (title) => '<section class="gp-sec"><div class="gp-head"><span>' + title + '</span></div>';
+    if (!t || t.status !== 'open' && t.status !== 'set') {
+      return head('🤝 Plan it together') + '<div class="row"><button class="row-main" data-act="team-start"><span class="row-name">🤝 Plan this week with ' + esc(others.join(' & ')) + '</span>' +
+        '<span class="row-meta">They get a card with the dinners to look over or swap. The week is set when you both say Looks good.</span></button></div></section>';
+    }
+    const ok = t.ok || {};
+    const mine = Object.keys(ok).find((m) => m.toLowerCase() === String(S.me).toLowerCase());
+    if (t.status === 'set') return head('🤝 Plan it together') + '<div class="gp-done">✅ Week set together · ' + esc(t.members.join(' & ')) + '</div></section>';
+    let b = '<div class="row"><span class="row-main static"><span class="row-name">' + t.members.map((m) => (ok[m] ? '✓ ' : '… ') + esc(m)).join(' · ') + '</span>' +
+      '<span class="row-meta">' + esc(t.members.filter((m) => !ok[m]).length ? 'Waiting on ' + t.members.filter((m) => !ok[m]).join(' & ') + ' to look it over' : '') + '</span></span></div>';
+    (t.changes || []).slice(-3).forEach((c) => { b += '<div class="row-meta gp-change">🔁 ' + esc(c) + '</div>'; });
+    if (mine && !ok[mine]) b += '<div class="sheet-actions"><button class="btn btn-primary btn-block" data-act="team-ok">👍 Looks good</button></div>';
+    b += '<p class="note">Change any dinner under Meals & lunches. Your change goes to the other parent to look over.</p>';
+    return head('🤝 Plan it together') + b + '</section>';
   }
 
   function viewWeekSheet(sh) {
@@ -4015,6 +4045,7 @@
     if (t === 'helped') return 'helped';
     if (t === 'prize') return 'due'; // api 59: the winner's dessert pick sits on top
     if (t === 'digest') return 'due'; // api 86: 🗓 Sunday digest
+    if (t === 'week_plan') return 'due'; // api 87: 🤝 a shared week to look over
     if (t === 'have_check') return 'decision';
     // For the kids, "Did we get it?" is a mission: go look at home (api 21: their "It's here" goes to a parent).
     if (t === 'settle' && !amParent() && Number(D().api || 0) >= 21) return 'mission';
@@ -4104,6 +4135,8 @@
     if (t === 'helped') return answer === undefined ? rulePts('helped_cooked') : /^cooked/.test(a) ? rulePts('helped_cooked') : /^helped/.test(a) ? rulePts('helped_helped') : 0;
     const sec = sectionOf(r);
     if (t === 'prize' || t === 'digest') return rulePts('other');
+    if (t === 'week_plan') return /^looks good/.test(a) ? rulePts('team_ok') || rulePts('other') : rulePts('other'); // api 87
+    if (t === 'dinner_vote') return rulePts('vote') || rulePts('other');
     if (sec === 'due') return rulePts(r.due_at && new Date() > new Date(String(r.due_at)) ? 'task_late' : 'task');
     if (sec === 'mission') return missionCapped() ? 0 : rulePts('check');
     if (sec === 'settle') return rulePts('settle') || 3;
@@ -4227,6 +4260,9 @@
         '<ul class="pr-list"><li>A kid’s add is a request: it earns its point when a parent approves it. A skipped request earns nothing.</li>' +
         '<li>Adding something that’s already on the List counts if you weren’t on it yet (you show up as “asked by … + you”).</li>' +
         '<li>Approve and Skip both count for the parent: saying no is a decision too (that includes answering a kid’s “we have it”).</li></ul>' : '') +
+      (rules.some((x) => ruleGroup(x) === 'team') ? '<h3 class="pr-h">🤝 Teamwork</h3>' +
+        '<p class="note">Planning the week together and the family dinner vote. Each pays once per week (or per vote).</p>' +
+        '<div class="pr-table">' + rules.filter((x) => ruleGroup(x) === 'team').map(row).join('') + '</div>' : '') +
       ((D().points || {}).catchup ? '<h3 class="pr-h">⚡ Catch-up bonus</h3>' + catchupRules() : '') +
       viewRaceRules() +
       '<h3 class="pr-h">🧑‍🍳 Kitchen help</h3>' +
@@ -4420,6 +4456,8 @@
     } else if (kind === 'pick') {
       control = '<div class="pick-list">' + (canLunch() && /^school lunches for next week/i.test(String(r.detail || '')) ? '<button type="button" class="pick-btn" data-act="open-lunches" data-v="' + addDays(sundayOf(D().today), 7) + '">🎒 Buy or pack each day</button>' : '') + real.map((o) => r.type === 'digest'
         ? '<button type="button" class="pick-btn" data-act="digest-go" data-id="' + r.id + '" data-v="' + esc(o) + '">' + esc(o) + '</button>'
+        : r.type === 'week_plan'
+        ? '<button type="button" class="pick-btn" data-act="team-go" data-id="' + r.id + '" data-v="' + esc(o) + '">' + esc(o) + '</button>'
         : r.type === 'suggest' && /^pick one$/i.test(o)
         ? '<button type="button" class="pick-btn" data-act="suggest-go" data-id="' + r.id + '">💭 Pick one</button>'
         : isTypeOpt(o)
@@ -4461,7 +4499,7 @@
       (r.passed_by && String(r.passed_by).toLowerCase() !== String(S.me).toLowerCase() ? '<div class="passed-note">' + esc(r.passed_by) + ' passed this to you</div>' : '') +
       '<div class="qcard-sec"><span>' + sec.icon + ' ' + esc(sec.label) + '</span>' + (canPoints() && !preStart() ? '<span class="qcard-pts">' + (r.type === 'helped' ? 'up to +10 for ' + esc(r.points_to || 'them') : ((isQuick(r) && quickCapped()) || (sectionOf(r) === 'mission' && missionCapped()) ? '+0 today' : '+' + cardPoints(r) + (behindNow(r.type === 'helped' ? String(r.points_to || '') : S.me) && cardPoints(r) ? ' ⚡' : ''))) + '</span>' : '') + '</div>' +
       voteTagHtml(r) +
-      (r.type === 'digest' ? digestBody(sp.q) : '<div class="qcard-q">' + esc(voteQuestion(r, sp.q).replace(/\s*\((i\d{3,}|m\d{2,}|x\d{3,}|r\d{3,}|L\d{4,}|order \w+|meal m\d+|\d{4}-\d\d-\d\d)\)/g, '')) + '</div>') + control + (isMission || r.type === 'digest' ? '' : typing ? textBox :
+      (r.type === 'digest' || r.type === 'week_plan' ? digestBody(sp.q.replace(/\s*\(T\d{3,}\)/, '')) : '<div class="qcard-q">' + esc(voteQuestion(r, sp.q).replace(/\s*\((i\d{3,}|m\d{2,}|x\d{3,}|r\d{3,}|L\d{4,}|order \w+|meal m\d+|\d{4}-\d\d-\d\d)\)/g, '')) + '</div>') + control + (isMission || r.type === 'digest' || r.type === 'week_plan' ? '' : typing ? textBox :
         (kind !== 'text' ? '<button type="button" class="link-btn" data-act="ask-type" data-id="' + r.id + '">Something else? Type it</button>' : '')) +
       (S.askPassing === r.id ? viewPassPicker(r) : S.askSnoozing === r.id ? viewSnoozePicker(r) :
       '<div class="qcard-foot"><button type="button" class="btn btn-plain" data-act="review-skip" data-id="' + r.id + '">Don’t care</button>' +
@@ -4469,7 +4507,8 @@
       '<button type="button" class="btn btn-plain" data-act="ask-later" data-id="' + r.id + '">Later →</button>' + '</div>') + '</section>';
     if (deck.length > 1) html += '<div class="deck-edge"></div>';
     const isSettle = r.type === 'settle' || r.type === 'settle_order' || r.type === 'settle_meal';
-    html += '<p class="hint">' + (r.type === 'digest' ? (amParent() ? 'Looks good closes this card. Plan dinners opens the week. ' : 'Looks good closes this card. Pick a dinner opens the week, and a parent locks it in. ') : '') + (r.type === 'suggest' ? 'Pick one opens the week: tap an empty spot and choose a meal. Your pick finishes this card. ' : '') + (isSettle ? (r.type === 'settle_meal' ? 'Take them off clears them from the List; Keep them leaves them as regular items. ' : r.type === 'settle_order' ? 'Yes takes the whole cart off the List. Some of it asks about each thing. ' : isKid(S.me) ? 'Go look where it lives (fridge, pantry, bathroom). It’s here takes it off the List. ' : 'Got it or Don’t need it takes it off the List; Still need it keeps it there. ') : '') + (isMission ? 'Go take a look, then tap what you found. A little or Out puts it on the List' + (isKid(S.me) ? ' for a parent to OK' : '') + '. ' : '') + (kind === 'yesno' ? 'Swipe the card right for yes, left for no. ' : '') + 'Answers teach Poppy what the family likes. A parent makes the final call.</p>';
+    html += '<p class="hint">' + (r.type === 'week_plan' ? 'Looks good closes this card. Change a night opens the week: whatever you change goes back to the other parent to look over. ' : '') +
+      (r.type === 'dinner_vote' ? 'One vote each. Most votes wins and goes on the plan (a tie goes to the one the family likes best). ' : '') + (r.type === 'digest' ? (amParent() ? 'Looks good closes this card. Plan dinners opens the week. ' : 'Looks good closes this card. Pick a dinner opens the week, and a parent locks it in. ') : '') + (r.type === 'suggest' ? 'Pick one opens the week: tap an empty spot and choose a meal. Your pick finishes this card. ' : '') + (isSettle ? (r.type === 'settle_meal' ? 'Take them off clears them from the List; Keep them leaves them as regular items. ' : r.type === 'settle_order' ? 'Yes takes the whole cart off the List. Some of it asks about each thing. ' : isKid(S.me) ? 'Go look where it lives (fridge, pantry, bathroom). It’s here takes it off the List. ' : 'Got it or Don’t need it takes it off the List; Still need it keeps it there. ') : '') + (isMission ? 'Go take a look, then tap what you found. A little or Out puts it on the List' + (isKid(S.me) ? ' for a parent to OK' : '') + '. ' : '') + (kind === 'yesno' ? 'Swipe the card right for yes, left for no. ' : '') + 'Answers teach Poppy what the family likes. A parent makes the final call.</p>';
     return html;
   }
 
@@ -5218,6 +5257,20 @@
         S.tab = 'meals'; S.sheet = day ? { type: 'day', day: day } : null; render();
       }
     },
+    // api 87: 🤝 a shared week's card. Looks good closes it; Change a night closes it too and opens the week's dinners
+    // (the change itself sends the week back to the other parent).
+    'team-go': (el) => {
+      const id = el.dataset.id, v = String(el.dataset.v || '');
+      const card = (D().review || []).find((x) => x.id === id); if (!card) return;
+      const won = bumpPoints(card, v);
+      resetAskCard();
+      S.askAnswered = (S.askAnswered || 0) + 1;
+      S.askLater = (S.askLater || []).filter((x) => x !== id);
+      act('reviewAnswer', { id: id, answer: v + ' (' + S.me + ')' }, () => { D().review = D().review.filter((x) => x.id !== id); }, won || (/^looks good/i.test(v) ? 'Thanks! You both see the same week' : 'Got it'));
+      if (/^change/i.test(v)) { S.sheet = { type: 'week', k: 'meals', kept: {}, gp: true, peek: true }; render(); }
+    },
+    'team-start': () => act('teamWeekStart', {}, null, 'Sent. They get a card to look the week over'),
+    'team-ok': () => act('teamWeekOk', {}, () => { const t = D().teamWeek; if (t && t.ok) t.ok[S.me] = true; }, 'Thanks! Marked as looks good'),
     // api 73 (Joni's f017): the Pick a meal card opens the first day of its week with an open spot the girls can fill.
     'suggest-go': (el) => {
       const r = (D().review || []).find((x) => x.id === el.dataset.id); if (!r) return;
