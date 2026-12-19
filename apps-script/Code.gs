@@ -537,7 +537,13 @@ const VOTE_SCORE = { '😍': 4, '🙂': 3, '😐': 2, '👎': 1 };
 //      next week, 3 meals, due Sunday 8 pm; most votes goes on the plan (resolveVote); replaces the 💭 Pick a meal nudge.
 //      Teamwork points (Settings team_points = on, off by default): team_start 2, team_ok 2, team_set 3, vote 2,
 //      vote_win 2 (group team). Off, both cards score as any card.
-const API_VERSION = 87;
+// 88 = (owner, Dec 19: "Look into Amazon", then picked the Whole Foods tap list) 🧺 Add on the site: while a store is
+//      `blocked` in stores_ok, a parent adds Poppy's picks on the store's own site by hand. state.products[item][store]
+//      carries `sku` (an ASIN for WF / AMZ) so the app can link each product. siteCart {ids, store, on} marks rows
+//      carted at that store (on: true) or back to needed (on: false) with no cart job; blocked stores only.
+//      A carted row at a blocked store that is taken off / bought / taken out just leaves the cart in Poppy
+//      (no job: nobody can reach that cart but a person).
+const API_VERSION = 88;
 const DIGEST_EXPIRE_DAYS = 6;
 const SUGGEST_DUE_HOUR = '20:00';
 const TAKE_DAYS = 28;          // Poppy's take looks back this far
@@ -602,7 +608,7 @@ function cardStats(review, today, everyone) {
 }
 const WRITE_ACTIONS = ['add', 'update', 'addMeal', 'planSet', 'mealSave', 'itemSave', 'reviewAnswer', 'reviewPass', 'reviewLater',
   'listHave', 'listHold', 'requestOrder', 'cartJob', 'cartJobCancel', 'cartPush', 'cartRemove', 'stockLog', 'mealIdea',
-  'mealRequest', 'useSoon', 'feedback', 'voiceAdd', 'productPick', 'mealVote', 'missionsAsk', 'planCook', 'teamWeekStart', 'teamWeekOk'];
+  'mealRequest', 'useSoon', 'feedback', 'voiceAdd', 'productPick', 'mealVote', 'missionsAsk', 'planCook', 'teamWeekStart', 'teamWeekOk', 'siteCart'];
 const BEST_MIN_PCT = 0.10, BEST_MIN_SAVE = 0.50, BEST_FRESH_DAYS = 30;
 const MEAT_QTY_MAX = 3; // api 35: Meals meat_qty, 1-3 of each meat per meal
 const RHYTHM_DAYS = 365; // buying rhythm (avg_days) uses purchases from the last year
@@ -670,6 +676,7 @@ function handle(req) {
     cartJobCancel: () => withLock(() => cancelCartJob(req)),
     cartJobsOpen: () => openCartJobs(req),
     cartPush: () => withLock(() => cartPush(req)),
+    siteCart: () => withLock(() => siteCart(req)),
     cartRemove: () => withLock(() => cartRemove(req)),
     itemInfo: () => itemInfo(req),
     pointsLog: () => pointsLog(req),
@@ -1055,6 +1062,7 @@ function productsMap() {
     price: num(p.price), unit_price: num(p.unit_price), unit: String(p.unit || ''), price_at: day(p.price_at),
     match: String(p.match || ''), last_bought: day(p.last_bought), sale: /\bsale\b/i.test(String(p.notes || '')) ? 'Y' : '', // api 40 // Nov 4: item screen History when there are no receipts yet
     pack: String(p.pack || ''), // api 35: Products pack ("8 ct"), blank = read from the name
+    sku: String(p.sku || '').replace(/^'/, ''), // api 88: the app links WF / AMZ products by ASIN
   });
   readTab(TABS.products).forEach((p) => {
     if (!p.item_id || !p.store) return;
@@ -3843,11 +3851,16 @@ function cancelCartJob(req) {
 const CART_COLS = ['cart', 'cart_at', 'cart_want', 'cart_by', 'cart_note'];
 function ensureCartCols() { CART_COLS.forEach((c) => ensureColumn(TABS.list, c)); }
 
+// api 88: a store Claude can't open right now (Settings stores_ok says blocked).
+function storeBlocked(st) { return storesOk(settingsMap().stores_ok)[st] === 'blocked'; }
+
 // Fields that send a carted row's line out of its store cart, and queue that store's job.
 function cartOutFields(row, by) {
   const st = String(row.cart || '');
   if (JOB_STORES.indexOf(st) < 0) return {};
   ensureCartCols();
+  // api 88: nobody but a person can reach a blocked store's cart, so the row just leaves the cart in Poppy.
+  if (storeBlocked(st)) return { cart: '', cart_at: '', cart_want: '', cart_note: '' };
   addCartJob({ store: st, kind: 'build', by: by || 'Poppy', _system: true });
   return { cart_want: 'out', cart_by: by || '', cart_note: '' };
 }
@@ -3975,7 +3988,11 @@ function cartRemove(req) {
   ids.forEach((id) => {
     const row = list.find((r) => r.id === id);
     if (!row) return;
-    if (row.status === 'carted') {
+    if (row.status === 'carted' && storeBlocked(String(row.cart || ''))) {
+      // api 88: added on the site by hand; taking it out of the cart in Poppy puts it back on the List.
+      setFields(TABS.list, row._row, { status: 'needed', cart: '', cart_at: '', cart_want: '', cart_note: '', updated_at: stamp });
+      out++;
+    } else if (row.status === 'carted') {
       const f = cartOutFields(row, req.by);
       if (f.cart_want) { setFields(TABS.list, row._row, Object.assign(f, { updated_at: stamp })); out++; }
     } else if (row.cart_want || row.cart_note) {
@@ -3984,6 +4001,35 @@ function cartRemove(req) {
     }
   });
   return { out: out, cancelled: cancelled };
+}
+
+// api 88 (owner, Dec 19): 🧺 Add on the site. While Claude can't open a store (stores_ok blocked), a parent adds
+// Poppy's picks on the store's site by hand and ticks them here. on: true → carted at that store, no job (the
+// "Did the order come?" card settles it like any cart); on: false → back to needed.
+function siteCart(req) {
+  if (isKid(req.by)) throw new Error('Ask a parent to do this');
+  const st = String(req.store || '');
+  if (JOB_STORES.indexOf(st) < 0) throw new Error('Unknown store');
+  if (!storeBlocked(st)) throw new Error('Claude can reach this store, so use Put in carts');
+  ensureCartCols();
+  const ids = (req.ids || (req.id ? [req.id] : [])).map(String);
+  const list = readTab(TABS.list);
+  const stamp = nowStamp();
+  let n = 0;
+  ids.forEach((id) => {
+    const row = list.find((r) => r.id === id);
+    if (!row) return;
+    if (req.on === false || req.on === 'false') {
+      if (row.status !== 'carted' || String(row.cart) !== st) return;
+      setFields(TABS.list, row._row, { status: 'needed', cart: '', cart_at: '', cart_want: '', cart_note: '', updated_at: stamp });
+      n++;
+      return;
+    }
+    if (row.status !== 'needed' && row.status !== 'carted') return;
+    setFields(TABS.list, row._row, { status: 'carted', cart: st, cart_at: stamp, cart_want: '', cart_by: req.by || '', cart_note: '', updated_at: stamp });
+    n++;
+  });
+  return { changed: n };
 }
 
 // api 24: what the cart watcher asks every minute. Read-only and small; no full state.

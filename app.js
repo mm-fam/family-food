@@ -2559,6 +2559,7 @@
     const running = open.find((j) => j.status === 'running');
     const waiting = open.find((j) => j.status === 'waiting');
     const last = jobs().find((j) => j.store === code && (j.status === 'done' || j.status === 'failed'));
+    if (isBlocked(code) && Number(D().api || 0) >= 88) return { cls: 'blocked', text: '🚫 Claude can’t open this cart right now' };
     const todo = [];
     if (r.going.length) todo.push(r.going.length + ' to add');
     if (r.leaving.length) todo.push(r.leaving.length + ' to take out');
@@ -2590,7 +2591,7 @@
     const last = jobs().find((j) => j.store === code && (j.status === 'done' || j.status === 'failed'));
     if (open.some((j) => j.status === 'running')) return { cls: 'run', text: '🔄 Updating now' };
     if (si.out.indexOf(code) >= 0 && !open.length) return { cls: 'fail', text: 'Signed out on the laptop' };
-    if (isBlocked(code)) return { cls: 'blocked', text: '🚫 Blocked for Claude right now · order on the site' };
+    if (isBlocked(code)) { const n = siteRows(code).length; return { cls: 'blocked', text: n ? '🧺 ' + n + ' to add on the site · Claude can’t open it right now' : '🚫 Blocked for Claude right now · order on the site' }; }
     const todo = [];
     if (r.going.length) todo.push(r.going.length + ' to add');
     if (r.leaving.length) todo.push(r.leaving.length + ' to take out');
@@ -2673,6 +2674,48 @@
     if (S.cartQuery || S.cartShow !== 'all') h += '<div class="meal-tier-note found">' + (shown ? shown + ' of ' + total + ' lines' : 'No lines match') + (S.cartQuery ? ' with “' + esc(S.cartQuery.trim()) + '”' : '') + '</div>';
     return h + '</div>';
   }
+  // api 88 (owner, Dec 19: Amazon is blocked for Claude; picked the Whole Foods tap list): while Claude can't open
+  // a store, a parent adds Poppy's picks on the store's own site. Each row links straight to the product (Amazon
+  // ASIN in Products sku, else a search), and ✓ Added marks it in that cart so Poppy keeps track (siteCart).
+  function siteRows(code) {
+    return D().list.filter((x) => {
+      if (x.status !== 'needed') return false;
+      const c = cartState(x);
+      if ((c.kind === 'going' || c.kind === 'failed') && c.store === code) return true;
+      return needsCart(x) && pickCart(x).store === code;
+    });
+  }
+  function siteLink(x, code) {
+    if (code !== 'WF' && code !== 'AMZ') return '';
+    const p = ((D().products || {})[x.item_id] || {})[code];
+    const sku = String((p && p.sku) || '').trim();
+    if (/^[A-Z0-9]{10}$/.test(sku)) return 'https://www.amazon.com/dp/' + sku;
+    return 'https://www.amazon.com/s?k=' + encodeURIComponent((p && p.name) || x.name) + (code === 'WF' ? '&i=wholefoods' : '');
+  }
+  function viewSiteList(code) {
+    const st = storeOf(code);
+    const rows = siteRows(code).slice().sort((a, b) => groupOf(a).localeCompare(groupOf(b)) || String(a.name).localeCompare(String(b.name)));
+    if (!rows.length) return '<section class="card"><div class="card-head">🧺 ADD ON THE SITE</div><div class="empty">Nothing on the List is waiting for the ' + esc(st.name) + ' cart.</div></section>';
+    let h = '<section class="card site-list"><div class="card-head head-' + st.cls + '">🧺 ADD ON THE ' + esc(st.name.toUpperCase()) + ' SITE · ' + rows.length + '</div>';
+    rows.forEach((x) => {
+      const p = ((D().products || {})[x.item_id] || {})[code];
+      const link = siteLink(x, code);
+      const qty = Number(x.qty) > 1 ? ' ×' + Number(x.qty) : '';
+      const what = p && p.name ? p.name + (p.size ? ' · ' + p.size : '') : 'No product picked yet: search for it';
+      h += '<div class="site-row"><div class="site-main"><b>' + esc(x.name) + qty + '</b><div class="note">' + esc(what) + '</div></div>' +
+        (link ? '<a class="btn btn-outline btn-sm" href="' + esc(link) + '" target="_blank" rel="noopener">Open</a>' : '') +
+        '<button class="btn btn-primary btn-sm" data-act="site-added" data-store="' + code + '" data-id="' + esc(x.id) + '" aria-label="' + esc(x.name) + ' is in the cart">✓ Added</button></div>';
+    });
+    if (rows.length > 1) h += '<button class="btn btn-outline btn-block" data-act="site-all" data-store="' + code + '">✓ All ' + rows.length + ' are in the cart</button>';
+    h += '<p class="note">Open takes you to that product on Amazon. Tap ✓ Added once it’s in the cart, so Poppy shows it under In the cart and asks if the order came.</p></section>';
+    return h;
+  }
+  function siteMark(rows, code) {
+    if (!rows.length) return;
+    act('siteCart', { store: code, ids: rows.map((r) => r.id) }, () => {
+      rows.forEach((r) => { r.status = 'carted'; r.cart = code; r.cart_at = nowIso(); r.cart_want = ''; r.cart_note = ''; });
+    }, rows.length === 1 ? '🛒 ' + rows[0].name + ' is in the ' + storeOf(code).name + ' cart' : '🛒 ' + rows.length + ' items are in the ' + storeOf(code).name + ' cart');
+  }
   function viewCartDetail(code) {
     const st = storeOf(code);
     const r = cartRows(code);
@@ -2705,6 +2748,7 @@
       }
     }
     html += '</section>';
+    if (!kid && amParent() && isBlocked(code) && Number(D().api || 0) >= 88) html += viewSiteList(code);
     html += viewArrived(code);
     // Search + Filter (owner, Nov 7: a 65-line Giant Eagle cart was tough to reconcile). Every typed word must be in
     // the item's name, its note, its aisle, or the store's product name. Show narrows the lines; Sort orders them.
@@ -2722,8 +2766,10 @@
     const narrowed = !!(q || S.cartShow !== 'all');
     const sect = (label, rows0, empty, id) => { const rows = rows0.filter(keep); return rows.length ? '<section class="card"' + (id ? ' id="' + id + '"' : '') + '><div class="card-head">' + label + ' · ' + rows.length + (narrowed && rows.length !== rows0.length ? ' of ' + rows0.length : '') + '</div>' +
       rows.slice().sort(order).map((x) => listRow(x, code)).join('') + '</section>' : (narrowed ? '' : (empty || '')); };
-    html += sect('⚠ COULDN’T ADD', r.failed, '', 'cart-failed');
-    html += sect('⏳ GOING IN', r.going);
+    // api 88: at a store Claude can't open, those rows sit in 🧺 Add on the site instead.
+    const handList = !kid && amParent() && isBlocked(code) && Number(D().api || 0) >= 88;
+    if (!handList) html += sect('⚠ COULDN’T ADD', r.failed, '', 'cart-failed');
+    if (!handList) html += sect('⏳ GOING IN', r.going);
     html += sect('🛒 IN THE CART', r.in, '<div class="empty">Nothing in the ' + esc(st.name) + ' cart that Poppy knows about.' + (kid ? '' : ' Check the cart reads what’s really there.') + '</div>');
     html += sect('⏳ COMING OUT', r.leaving);
     const lined = r.in.concat(r.going);
@@ -4623,7 +4669,7 @@
     return { ok: ok, checked: checked, open: open, fresh: fresh, out: fresh ? out : [], blocked: fresh ? blocked : [] };
   }
   const isBlocked = (code) => Number(D().api || 0) >= 82 && signinState().blocked.indexOf(code) >= 0;
-  const BLOCKED_TEXT = '🚫 Claude can’t open Amazon right now. Order this one on the site; Poppy checks every day and picks it back up.';
+  const BLOCKED_TEXT = '🚫 Claude can’t open Amazon right now, so add these on the site yourself. Poppy checks every day and picks it back up.';
   function viewSignins() {
     if (Number(D().api || 0) < 42) return '';
     const s = signinState();
@@ -5177,10 +5223,18 @@
       S.sheet = null;
       pushRows([{ r: r, store: code }], msg);
     },
+    'site-added': (el) => { const r = D().list.find((x) => x.id === el.dataset.id); if (r) siteMark([r], el.dataset.store); },
+    'site-all': (el) => siteMark(siteRows(el.dataset.store), el.dataset.store),
     'cart-remove': () => {
       const r = sheetRow(); if (!r) return;
       const c = cartState(r);
       S.sheet = null;
+      // api 88: added by hand at a store Claude can't open: it just goes back on the List (no job).
+      if (c.kind === 'in' && isBlocked(c.store) && Number(D().api || 0) >= 88) {
+        act('cartRemove', { ids: [r.id] }, () => { r.status = 'needed'; r.cart = ''; r.cart_at = ''; r.cart_want = ''; r.cart_note = ''; },
+          r.name + ' is back on the List. Take it out on the ' + storeOf(c.store).name + ' site too if it’s there.');
+        return;
+      }
       act('cartRemove', { ids: [r.id] }, () => {
         if (c.kind === 'in') { r.cart_want = 'out'; queueLocal(c.store); } else { r.cart_want = ''; r.cart_note = ''; }
       }, c.kind === 'in' ? '⏳ ' + r.name + ' is coming out of the ' + storeOf(c.store).name + ' cart. It stays on the List.' : 'Won’t add ' + r.name);

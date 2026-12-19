@@ -135,7 +135,7 @@ The `CLASPRC_JSON` login can manage the owner's Apps Script projects: keep it on
 
 | Symptom | Likely cause / fix |
 |---|---|
-| Whole Foods / Amazon say "Blocked for Claude" | The Claude in Chrome extension refuses amazon.com ("not allowed due to safety restrictions", since Dec 1 2026). No setting on our side changes it; only Anthropic reclassifying the site does (send feedback). The runner tests it on the first run of each day and picks Whole Foods back up by itself. Meanwhile a parent orders on the site. |
+| Whole Foods / Amazon say "Blocked for Claude" | The Claude in Chrome extension refuses amazon.com ("not allowed due to safety restrictions", since Dec 1 2026). No setting on our side changes it; only Anthropic reclassifying the site does (send feedback). The runner tests it on the first run of each day and picks Whole Foods back up by itself. Meanwhile a parent orders on the site: that store's cart screen lists **🧺 Add on the site** with an Open link per product and ✓ Added (api 88), so Poppy still knows what's in the cart. |
 | Every cart job stalls, `runner_seen` stops moving | Claude Code on the laptop is signed out (runner log: "Failed to authenticate… OAuth session expired"). On the laptop: PowerShell → `claude` → `/login` → `/exit`. |
 | App says wrong passcode for everyone | Script Property changed or missing. Check Project Settings → Script Properties. |
 | App loads but nothing saves | Backend error or stale deployment. Open Apps Script → Executions for the error. Redeploy as New version. |

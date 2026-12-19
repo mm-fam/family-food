@@ -1230,3 +1230,9 @@ h2 .fridge-tag { font-size: 12px; vertical-align: 4px; }
 .ask-done.slim .ask-done-mark { width: 24px; height: 24px; font-size: 14px; margin: 0; }
 .ask-done.slim .btn { flex-basis: 100%; max-width: 200px; }
 .gp-change { padding: 2px 14px; font-size: 13px; }
+/* api 88: 🧺 Add on the site (a store Claude can't open) */
+.site-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.site-row .site-main { flex: 1; min-width: 0; }
+.site-row .site-main .note { overflow-wrap: anywhere; }
+.site-row .btn-sm { flex: none; }
+.site-list .btn-block { margin-top: 10px; }

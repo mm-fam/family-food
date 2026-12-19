@@ -1320,3 +1320,40 @@ test('🗳 family dinner vote: Thursday cards, one open night next week, winner 
   assert.ok(wed && wed.meal_id === r.result.voted.winner, 'the winner is on the plan');
   assert.strictEqual(rows(b, 'Points').slice(1).filter((x) => x[3] === 'vote_win').length, 2);
 });
+
+test('🧺 add on the site: siteCart marks rows carted at a blocked store, no job; taking out puts them back (api 88)', () => {
+  const b = fresh();
+  const s = rows(b, 'Settings');
+  const i = s.findIndex((x) => x[0] === 'stores_ok');
+  if (i >= 0) s[i][1] = 'GE=ok;WF=blocked;TGT=ok;AMZ=blocked'; else s.push(['stores_ok', 'GE=ok;WF=blocked;TGT=ok;AMZ=blocked']);
+  rows(b, 'Products').push(['i002', 'WF', 'Organic Whole Milk', '64 fl oz', '', 'exact', 'test', '', "'B07ABCDEFG", '', 5.49, '', '', '', '', '']);
+  let r = b.call({ action: 'add', pass: PASS, by: 'Pat', item_id: 'i002' });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.state.products.i002.WF.sku, 'B07ABCDEFG');
+  const row = r.state.list.find((x) => x.item_id === 'i002');
+  const jobs0 = r.state.cartJobs.length;
+  r = b.call({ action: 'siteCart', pass: PASS, by: 'Sam', store: 'WF', ids: [row.id] });
+  assert.strictEqual(r.ok, true, r.error);
+  assert.strictEqual(r.result.changed, 1);
+  let x = r.state.list.find((y) => y.id === row.id);
+  assert.strictEqual(x.status, 'carted');
+  assert.strictEqual(x.cart, 'WF');
+  assert.strictEqual(r.state.cartJobs.length, jobs0);
+  // A kid can't; a store Claude can reach says use Put in carts.
+  assert.ok(b.call({ action: 'siteCart', pass: PASS, by: 'Kim', store: 'WF', ids: [row.id] }).error);
+  assert.ok(b.call({ action: 'siteCart', pass: PASS, by: 'Pat', store: 'GE', ids: [row.id] }).error);
+  // Taking it out of the cart in Poppy: back to needed, no job.
+  r = b.call({ action: 'cartRemove', pass: PASS, by: 'Pat', ids: [row.id] });
+  assert.strictEqual(r.ok, true, r.error);
+  x = r.state.list.find((y) => y.id === row.id);
+  assert.strictEqual(x.status, 'needed');
+  assert.ok(!x.cart && !x.cart_want);
+  assert.strictEqual(r.state.cartJobs.length, jobs0);
+  // Carted again, then bought: leaves the cart with no job.
+  b.call({ action: 'siteCart', pass: PASS, by: 'Pat', store: 'WF', ids: [row.id] });
+  r = b.call({ action: 'update', pass: PASS, by: 'Pat', id: row.id, fields: { status: 'bought' } });
+  assert.strictEqual(r.ok, true, r.error);
+  x = (r.state.list.find((y) => y.id === row.id) || {});
+  assert.ok(!x.cart_want);
+  assert.strictEqual(r.state.cartJobs.length, jobs0);
+});
